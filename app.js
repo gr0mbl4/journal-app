@@ -1095,10 +1095,14 @@ function buildSport(fromD, toD) {
   const from = fromD || addDays(t, -35), to = toD || addDays(t, HORIZON + 8);
   const list = [];
   if (!cfg.start || !Array.isArray(cfg.template)) return list;
+  // график менялся: sport.history = [{until, template}] — каким он был по эту дату включительно; прошлые недели не перестраиваются
+  const hist = (Array.isArray(cfg.history) ? cfg.history : []).filter(h => h && h.until && Array.isArray(h.template)).sort((a, b) => a.until < b.until ? -1 : 1);
+  const tplOn = d => { const h = hist.find(x => d <= x.until); return h ? h.template : cfg.template; };
+  const tpls = [cfg.template].concat(hist.map(h => h.template));
   for (let w = mondayOf(from < cfg.start ? cfg.start : from); w <= to; w = addDays(w, 7)) {
-    for (const tp of cfg.template) {
+    for (const tpl of tpls) for (const tp of tpl) {
       const orig = addDays(w, (Number(tp.dow) + 6) % 7);
-      if (orig < cfg.start) continue;
+      if (orig < cfg.start || tplOn(orig) !== tpl) continue;
       const key = altKey(tp, w, cfg);
       const s = (cfg.sessions || {})[key];
       if (!s) continue;
@@ -1184,13 +1188,19 @@ function planMove(inst, target) {
 
 /* ---------- workout logs ---------- */
 function logFor(i) { const w = S.workouts[monthKey(i.eff)]; return (w && w.logs && w.logs[i.id]) || null; }
+// Новый зал (sport.gym.since): у силовых упражнений «прошлый раз», шаг и подсказки — только по тренировкам с этой даты
+function gymSince(name) {
+  const sp = (S.config || {}).sport || {}, g = sp.gym; if (!g || !g.since) return '';
+  const strength = Object.values(sp.sessions || {}).some(s => s && s.kind === 'strength' && (s.blocks || []).some(b => b.type !== 'Круг' && (b.ex || []).some(x => x.name === name)));
+  return strength ? g.since : '';
+}
 function prevSets(key, name, before) {
-  let best = null;
+  let best = null; const since = gymSince(name);
   for (const mk of Object.keys(S.workouts)) {
     const logs = (S.workouts[mk] || {}).logs || {};
     for (const id of Object.keys(logs)) {
       const L = logs[id];
-      if (!L || !(L.date < before)) continue;
+      if (!L || !(L.date < before) || (since && before >= since && L.date < since)) continue;
       for (const b of L.blocks || []) for (const x of b.ex || []) {
         if (x.name === name && Array.isArray(x.sets) && x.sets.some(s => s && (s.w != null || s.r != null))) {
           if (!best || L.date > best.date) best = { date: L.date, sets: x.sets };
@@ -1204,8 +1214,11 @@ const exSets = (x, b) => Number(x.sets || b.sets || 3);
 const nowT = () => { const d = new Date(); return hhmm(d) + ':' + pad(d.getSeconds()); };
 // шаг веса по истории упражнения: самая маленькая разница между весами, от 1 до 5 кг (по умолчанию 2,5; гантели — 2)
 function wStep(name) {
-  const ws = new Set();
+  const g = ((S.config || {}).sport || {}).gym || {}, fixed = Number((g.steps || {})[name]);
+  if (fixed > 0) return fixed;
+  const ws = new Set(), since = gymSince(name);
   for (const mk of Object.keys(S.workouts)) for (const L of Object.values((S.workouts[mk] || {}).logs || {})) for (const b of (L && L.blocks) || []) for (const x of b.ex || []) {
+    if (since && L.date < since) continue;
     if (x.name !== name || !Array.isArray(x.sets)) continue;
     x.sets.forEach(s => { if (s && s.w > 0) ws.add(Number(s.w)); (s && s.drops || []).forEach(d => { if (d && d.w > 0) ws.add(Number(d.w)); }); });
   }
@@ -1254,9 +1267,9 @@ function prevHint(x, before) {
 }
 // История упражнения по тренировкам (новые первыми): только рабочие подходы с весом/повторами, без дропов.
 function exHistory(name, before, n) {
-  const out = [];
+  const out = [], since = gymSince(name);
   for (const mk of Object.keys(S.workouts)) for (const L of Object.values((S.workouts[mk] || {}).logs || {})) {
-    if (!L || !(L.date < before)) continue;
+    if (!L || !(L.date < before) || (since && before >= since && L.date < since)) continue;
     for (const b of L.blocks || []) for (const x of b.ex || []) {
       if (x.name !== name || !Array.isArray(x.sets)) continue;
       const sets = x.sets.filter(st => st && (Number(st.r) > 0)).map(st => ({ w: Number(st.w) > 0 ? Number(st.w) : null, r: Number(st.r) }));
@@ -4078,7 +4091,9 @@ async function openSport(id, keepScroll) {
     </div></details>
     <details class="more-box"><summary>Сделал другое</summary><div class="other-box"><label class="fld" for="sp-note" style="margin-top:0">Что сделал вместо программы</label><textarea id="sp-note" rows="2" placeholder="Например: бег 5 км, бокс 40 мин"></textarea><div class="sh-acts"><button type="button" class="btn block" data-action="sp-other" data-id="${esc(i.id)}">Отметить: сделал другое</button></div></div></details>`;
   }
-  const others = Object.keys(sessions).filter(k => k !== ses.key);
+  const others = Object.keys(sessions).filter(k => k !== ses.key && !sessions[k].once);
+  const mainKeys = Object.keys(sessions).filter(k => !sessions[k].once || k === ses.key).sort((a, b) => (sessions[a].kind === 'strength' ? 0 : 1) - (sessions[b].kind === 'strength' ? 0 : 1) || String(sessions[a].title).localeCompare(String(sessions[b].title), 'ru'));
+  const typeRow = ses.replaced === 'custom' ? '' : `<div class="chips sp-type" role="group" aria-label="Вид тренировки">${mainKeys.map(k => `<button type="button" class="chip-btn" data-action="sp-as" data-id="${esc(i.id)}" data-as="${esc(k)}" aria-pressed="${k === ses.key}">${esc(sessions[k].short || sessions[k].title)}</button>`).join('')}</div>`;
   const replaceBox = `<details class="more-box"><summary>Заменить всю тренировку</summary><div class="sh-acts" style="margin-top:0">
     <div class="sess-list">${others.map(k => `<button type="button" class="btn block" data-action="sp-as" data-id="${esc(i.id)}" data-as="${esc(k)}">${esc(sessions[k].title)}${sessions[k].sub ? ` <span class="btn-sub">· ${esc(sessions[k].sub)}</span>` : ''}</button>`).join('')}</div>
     <label class="fld" for="sp-custom">Или своя — каждое упражнение с новой строки</label><textarea id="sp-custom" rows="3" placeholder="Подтягивания&#10;Отжимания на брусьях&#10;Планка">${esc(ses.replaced === 'custom' ? (i.ov.custom || []).join('\n') : '')}</textarea>
@@ -4090,6 +4105,7 @@ async function openSport(id, keepScroll) {
   openSheet(`<div class="sh-eyebrow"><span class="tag sport">Спорт</span></div>
     <h2 class="sh-title">${esc(ses.title)}</h2>
     <p class="sh-meta">${esc(cap1(longDate(i.eff)))}${i.eff !== i.orig ? ` · перенесено с ${short(i.orig)}` : ''}${ses.replaced === 'as' ? ` · вместо: ${esc((sessions[i.key] || {}).title || i.key)}` : ''}${ses.replaced === 'custom' ? ` · вместо: ${esc((sessions[i.key] || {}).title || i.key)}` : ''}</p>
+    ${typeRow}
     ${status}
     <div id="wk">${workoutForm(i, ses)}</div>
     ${wkPhotosHtml(i)}
@@ -5331,7 +5347,9 @@ function spTrainHtml() {
   const t = today(), from = mondayOf(t), to = addDays(from, 6);
   const week = buildSport(addDays(from, -7), addDays(to, 7)).filter(i => i.eff >= from && i.eff <= to).sort((a, b) => a.eff < b.eff ? -1 : a.eff > b.eff ? 1 : 0);
   const done = week.filter(i => i.state === 'done' || i.state === 'other').length, planned = week.filter(i => i.state !== 'skipped').length;
-  const now = week.filter(i => i.eff === t), next = week.find(i => i.eff > t && !i.state);
+  // «Сегодня» — только то, что ещё в силе; пропущенная сегодня не загораживает следующую (и на следующей неделе тоже)
+  const now = week.filter(i => i.eff === t && i.state !== 'skipped');
+  const next = week.find(i => i.eff > t && !i.state) || buildSport(addDays(t, 1), addDays(t, 14)).filter(i => i.eff > t && !i.state).sort((a, b) => a.eff < b.eff ? -1 : 1)[0];
   const top = now.length ? now : next ? [next] : [];
   const tg = cxTarget();
   return `<div class="sec-row"><h2 class="sec">${now.length ? 'Сегодня' : next ? 'Дальше' : 'Неделя'}</h2><span class="sec-n">${done} из ${planned} за неделю</span></div>
@@ -5978,6 +5996,7 @@ document.addEventListener('click', async ev => {
     case 'sp-as': {
       const i = findInst(id); if (!i) return;
       const k = b.dataset.as;
+      if (k === ((i.ov && i.ov.as) || i.key) && !(i.ov && i.ov.custom)) return;
       busy(b, true);
       if (await writePlan(p => setMove(p, id, { as: k === i.key ? undefined : k, custom: undefined, swap: undefined }), `Спорт: ${id} заменена на ${k}`)) { LS.del('bj-draft-' + id); LS.del('bj-wkord-' + id); toast('Тренировка заменена'); const ni = findInst(id); if (ni) openSport(id); }
       busy(b, false); break;
