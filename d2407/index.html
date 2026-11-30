@@ -84,8 +84,8 @@ border:1px solid rgba(255,255,255,.16);background:rgba(20,15,36,.5);color:var(--
 </button>
 
 <section class="scene on" id="s-lock" aria-label="Замок">
-  <h1>Это закрыто нашей датой</h1>
-  <p class="sub">год не нужен</p>
+  <h1>Фейс-контроль</h1>
+  <p class="sub">вход по нашей дате, год не нужен</p>
   <div class="wheels">
     <div class="wwrap"><div class="wheel" id="wd" tabindex="0" aria-label="День"></div><div class="frame"></div></div>
     <div class="wwrap"><div class="wheel m" id="wm" tabindex="0" aria-label="Месяц"></div><div class="frame"></div></div>
@@ -186,10 +186,10 @@ try{document.fonts&&document.fonts.load('600 80px Caveat')}catch(e){}
 let tries=0;
 $("open").addEventListener("click",()=>{
   const d=idx($("wd"))+1, m=idx($("wm"));
-  if(d===RIGHT.d&&m===RIGHT.m){ $("s-lock").classList.add("lockok"); $("err").textContent="24 июля"; blip(660,.6); vib(30);
+  if(d===RIGHT.d&&m===RIGHT.m){ $("s-lock").classList.add("lockok"); $("err").textContent="Проходи. Тебе можно"; blip(660,.6); vib(30);
     setTimeout(()=>{ spark={t:0}; scene("s-letter"); letter() },1100); return }
   tries++; blip(180,.2,.08); vib([20,40,20]);
-  $("err").textContent = tries<3 ? "Не то. Подумай ещё" : "Подсказка: в этот день родились двое";
+  $("err").textContent = tries<2 ? "Вышибала не пропускает. Подумай ещё" : "Вышибала намекает: в этот день родились двое";
 });
 
 /* ---------- письмо ---------- */
