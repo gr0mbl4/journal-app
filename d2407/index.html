@@ -84,14 +84,15 @@ border:1px solid rgba(255,255,255,.16);background:rgba(20,15,36,.5);color:var(--
 </button>
 
 <section class="scene on" id="s-lock" aria-label="Замок">
-  <h1>Фейс-контроль</h1>
-  <p class="sub">вход по нашей дате, год не нужен</p>
+  <h1>Вышибала: назови пароль</h1>
+  <p class="sub">наша дата, год не нужен</p>
   <div class="wheels">
     <div class="wwrap"><div class="wheel" id="wd" tabindex="0" aria-label="День"></div><div class="frame"></div></div>
     <div class="wwrap"><div class="wheel m" id="wm" tabindex="0" aria-label="Месяц"></div><div class="frame"></div></div>
   </div>
   <p class="err" id="err" aria-live="polite"></p>
-  <button class="btn" id="open">Открыть</button>
+  <button class="btn" id="open">Пройти</button>
+  <button class="btn ghost" id="tip">Подсказка?</button>
 </section>
 
 <section class="scene" id="s-letter" aria-label="Письмо">
@@ -112,7 +113,7 @@ border:1px solid rgba(255,255,255,.16);background:rgba(20,15,36,.5);color:var(--
 
 <div class="final" id="final">
   <div class="big">Вот такой я тебя вижу. Колючей снаружи и целой галактикой внутри.</div>
-  <div class="small">Звёзд здесь 13. Страшно? Вот и я не боюсь.</div>
+  <div class="small">Колючки оставь — они тебе идут.</div>
   <a class="btn" id="reply" href="#" target="_blank" rel="noopener">Ответить</a>
   <button class="btn ghost" id="again">Посмотреть ещё раз</button>
 </div>
@@ -136,7 +137,8 @@ const STARS = [
  "С тобой легко даже молчать",
  "Свет, который видно сквозь любые колючки",
  "Ты разная, но всегда настоящая",
- "Ты сама не знаешь, как светишься"
+ "Ты сама не знаешь, как светишься",
+ "Предупреждаю: я собственник. Пусть вокруг любуются сколько хотят — эту галактику я никому не отдам"
 ];
 const TAPTXT = {1:"осторожно, колючая",4:"ещё",8:"не боюсь",11:"почти"};
 /* ===================== */
@@ -184,12 +186,13 @@ fill($("wd"),Array.from({length:31},(_,i)=>i+1),0);
 fill($("wm"),MONTHS.map(m=>m[0].toUpperCase()+m.slice(1)),0);
 try{document.fonts&&document.fonts.load('600 80px Caveat')}catch(e){}
 let tries=0;
+$("tip").addEventListener("click",()=>{$("err").textContent="Вышибала шепчет: в этот день родились двое"});
 $("open").addEventListener("click",()=>{
   const d=idx($("wd"))+1, m=idx($("wm"));
   if(d===RIGHT.d&&m===RIGHT.m){ $("s-lock").classList.add("lockok"); $("err").textContent="Проходи. Тебе можно"; blip(660,.6); vib(30);
     setTimeout(()=>{ spark={t:0}; scene("s-letter"); letter() },1100); return }
   tries++; blip(180,.2,.08); vib([20,40,20]);
-  $("err").textContent = tries<2 ? "Вышибала не пропускает. Подумай ещё" : "Вышибала намекает: в этот день родились двое";
+  $("err").textContent = "Вышибала не пропускает. Подумай ещё";
 });
 
 /* ---------- письмо ---------- */
@@ -202,7 +205,7 @@ let mode="lock", spark=null, taps=0, sph=null, shards=[], cracks=[];
 function startSphere(){
   mode="sphere"; taps=0; cracks=[]; const N=RM?60:90, dirs=[];
   for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.39996;dirs.push({x:Math.cos(a)*r,y,z:Math.sin(a)*r,len:rnd(.35,.6)})}
-  sph={dirs,grow:0,rot:0,shake:0,glow:0,retract:0}; cap(""); setTimeout(()=>hint("потрогай"),900);
+  sph={dirs,grow:0,rot:0,shake:0,glow:0,retract:0}; cap(""); setTimeout(()=>{cap("Колючая. Пробить можно только смертельным числом ударов");hint("бей")},900);
 }
 function tapSphere(x,y){
   const r=R(); if(Math.hypot(x-W/2,y-H/2)>r*1.7) return;
@@ -210,7 +213,7 @@ function tapSphere(x,y){
   const a=Math.atan2(y-H/2,x-W/2), pts=[[Math.cos(a)*r*.98,Math.sin(a)*r*.98]];
   let px=pts[0][0],py=pts[0][1],dir=a+Math.PI; for(let k=0;k<6;k++){dir+=rnd(-.7,.7);px+=Math.cos(dir)*r*.28;py+=Math.sin(dir)*r*.28;pts.push([px,py])}
   cracks.push({pts,c:PAL[taps%5]});
-  if(TAPTXT[taps]) hint(TAPTXT[taps]);
+  if(taps===1) cap(""); if(TAPTXT[taps]) hint(TAPTXT[taps]);
   if(taps>=13) shatter();
 }
 function shatter(){
@@ -219,7 +222,7 @@ function shatter(){
   for(let i=0;i<46;i++){const a=rnd(0,6.283),d=rnd(0,r);shards.push({x:W/2+Math.cos(a)*d,y:H/2+Math.sin(a)*d,vx:Math.cos(a)*rnd(3,11),vy:Math.sin(a)*rnd(3,11),
     s:rnd(8,26),rot:rnd(0,6),vr:rnd(-.2,.2),life:1,c:Math.random()<.5?"#3a2f4f":PAL[i%5]})}
   galaxyInit(); gal.scale=.15;
-  setTimeout(()=>cap("Это было 13-е касание. Видишь — никто не умер. Просто конец старого и начало нового."),700);
+  setTimeout(()=>cap("Это был 13-й удар. Видишь — никто не умер. Просто конец старого и начало нового."),700);
   setTimeout(()=>{cap("");mode="galaxy";hint("Это ты изнутри. Нажимай на яркие звёзды, крути пальцем")},RM?2500:6200);
 }
 function drawSphere(t){
@@ -287,8 +290,8 @@ function tapGalaxy(x,y){
   let best=-1,bd=34; gal.stars.forEach((s,i)=>{const d=Math.hypot(x-s.x,y-s.y);if(d<bd){bd=d;best=i}});
   if(best<0) return; const s=gal.stars[best]; open.add(best); vib(12); blip(520+best*30,.5,.09);
   const c=$("card"); c.innerHTML=""; const p=document.createElement("div"); p.textContent=s.txt; p.style.color=s.c;
-  const n=document.createElement("div"); n.className="count"; n.textContent=`${open.size} из 13`; c.append(p,n); c.classList.add("in"); hint("");
-  clearTimeout(cardT); cardT=setTimeout(()=>{c.classList.remove("in"); if(open.size===13) finale()},open.size===13?3200:4200);
+  const n=document.createElement("div"); n.className="count"; n.textContent=`${open.size} из ${STARS.length}`; c.append(p,n); c.classList.add("in"); hint("");
+  clearTimeout(cardT); cardT=setTimeout(()=>{c.classList.remove("in"); if(open.size===STARS.length) finale()},open.size===STARS.length?3200:4200);
 }
 function buildName(){
   const o=document.createElement("canvas"),w=Math.round(Math.min(W*.86,560)),h=Math.round(w*.42);o.width=w;o.height=h;const c=o.getContext("2d");
