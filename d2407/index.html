@@ -79,8 +79,8 @@ border:1px solid rgba(255,255,255,.16);background:rgba(20,15,36,.5);color:var(--
 <body>
 <canvas id="c" aria-hidden="true"></canvas>
 
-<button class="icon" id="snd" aria-label="Включить звук" title="Звук">
-<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="sndw" d="M17 9l4 6M21 9l-4 6"/></svg>
+<button class="icon" id="snd" aria-label="Выключить звук" title="Звук">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="sndw" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
 </button>
 
 <section class="scene on" id="s-lock" aria-label="Замок">
@@ -155,7 +155,7 @@ const vib=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
 const R=()=>Math.min(W*.27,H*.2);
 
 /* ---------- звук (по умолчанию выкл) ---------- */
-let ac=null, master=null, soundOn=false;
+let ac=null, master=null, soundOn=true;
 function audioInit(){
   if(ac) return; try{
   ac=new (window.AudioContext||window.webkitAudioContext)(); master=ac.createGain(); master.gain.value=0; master.connect(ac.destination);
@@ -166,6 +166,9 @@ function audioInit(){
 }
 function blip(f,t=.25,v=.12){ if(!ac||!soundOn) return; const o=ac.createOscillator(),g=ac.createGain();o.type="triangle";o.frequency.value=f;
   g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+t);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+t)}
+/* iPhone не даёт играть звук без касания — включаем на первом касании где угодно */
+function wake(){audioInit(); if(!ac) return; try{ac.resume()}catch(e){} if(soundOn) master.gain.setTargetAtTime(1,ac.currentTime,.8)}
+addEventListener("pointerdown",function f(e){if(e.target.closest&&e.target.closest("#snd")) return; wake(); removeEventListener("pointerdown",f,true)},true);
 $("snd").addEventListener("click",()=>{audioInit(); if(!ac) return; soundOn=!soundOn; try{ac.resume()}catch(e){}
   master.gain.setTargetAtTime(soundOn?1:0,ac.currentTime,.6); $("sndw").setAttribute("d",soundOn?"M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11":"M17 9l4 6M21 9l-4 6");
   $("snd").setAttribute("aria-label",soundOn?"Выключить звук":"Включить звук")});
