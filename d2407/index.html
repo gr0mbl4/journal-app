@@ -115,7 +115,8 @@ border:1px solid rgba(255,255,255,.16);background:rgba(20,15,36,.5);color:var(--
   <div class="big">Вот такой я тебя вижу. Колючей снаружи и целой галактикой внутри.</div>
   <div class="small">Колючки оставь — они тебе идут.</div>
   <a class="btn" id="reply" href="#" target="_blank" rel="noopener">Ответить</a>
-  <button class="btn ghost" id="again">Посмотреть ещё раз</button>
+  <button class="btn" id="back">Вернуться к звёздам</button>
+  <button class="btn ghost" id="again">Посмотреть всё сначала</button>
 </div>
 
 <script>
@@ -127,9 +128,9 @@ const PAL = ["#f6a6c4","#ffd36e","#9fe3b4","#acd9ff","#e9d3aa"];
 const STARS = [
  "Когда ты злишься, хочется не спорить, а улыбаться. Прости, но это правда смешно",
  "Под всеми колючками очень доброе сердце. Его видно, даже когда ты его прячешь",
- "Когда ты с детьми, колючек нет вообще",
+ "Ты очень любишь детей",
  "Сильная. И не только в зале",
- "Зараза. Но такая, от которой не хочется лечиться",
+ "Ты называешь меня заразой — и это самое приятное слово, которым меня называли",
  "«Никогда больше не пью» — самая короткая клятва во вселенной",
  "Ты так пахнешь, что я потом весь вечер это вспоминаю",
  "Тугие щёчки. Колючая-колючая, а щёчки тебя выдают",
@@ -196,8 +197,8 @@ $("open").addEventListener("click",()=>{
 });
 
 /* ---------- письмо ---------- */
-function letter(){const ps=[...$("letter").children]; ps.forEach((p,i)=>setTimeout(()=>p.classList.add("in"),RM?0:500+i*1100));
-  setTimeout(()=>$("show").classList.add("in"),RM?0:500+ps.length*1100)}
+function letter(){const ps=[...$("letter").children]; let d=500; ps.forEach(p=>{setTimeout(()=>p.classList.add("in"),RM?0:d); d+=900+p.textContent.length*40});
+  setTimeout(()=>$("show").classList.add("in"),RM?0:d)}
 $("show").addEventListener("click",()=>{scene(null); startSphere()});
 
 /* ---------- сфера ---------- */
@@ -223,7 +224,7 @@ function shatter(){
     s:rnd(8,26),rot:rnd(0,6),vr:rnd(-.2,.2),life:1,c:Math.random()<.5?"#3a2f4f":PAL[i%5]})}
   galaxyInit(); gal.scale=.15;
   setTimeout(()=>cap("Это был 13-й удар. Видишь — никто не умер. Просто конец старого и начало нового."),700);
-  setTimeout(()=>{cap("");mode="galaxy";hint("Это ты изнутри. Нажимай на яркие звёзды, крути пальцем")},RM?2500:6200);
+  setTimeout(()=>{cap("");mode="galaxy";hint("Это ты изнутри. Нажимай на яркие звёзды, крути пальцем")},RM?7000:9500);
 }
 function drawSphere(t){
   const r=R()*Math.min(1,sph.grow+=.03), cxm=W/2+(sph.shake?rnd(-6,6)*sph.shake:0), cym=H/2+(sph.shake?rnd(-6,6)*sph.shake:0);
@@ -246,52 +247,66 @@ function drawSphere(t){
   cx.restore(); pr.filter(p=>p.z>0).forEach(spike);
 }
 
-/* ---------- галактика ---------- */
+/* ---------- галактика (плоский диск, как в рилсе) ---------- */
 let gal=null, open=new Set(), cardT=0;
+const TILT=.46;
+function gauss(){return (Math.random()+Math.random()+Math.random()-1.5)/1.5}
 function galaxyInit(){
-  const n=RM?700:(W*H>500000?1900:1300), parts=[];
-  for(let i=0;i<n;i++){const arm=i%3,r=Math.pow(Math.random(),.7),a=arm*2.094+r*5.2+rnd(-.35,.35)*(1.1-r);
-    parts.push({r,a,c:PAL[(Math.random()*5)|0],s:rnd(.5,1.8)*(1.3-r*.6),tw:rnd(0,6.28),sp:.0016/Math.sqrt(r+.15)})}
-  const stars=STARS.map((txt,i)=>({txt,r:.25+.62*((i*7)%13)/12,a:i*2.6+.4,c:PAL[i%5]}));
-  const spikes=Array.from({length:RM?50:84},(_,i)=>({a:i/(RM?50:84)*6.283,l:rnd(.06,.13)}));
+  const n=RM?1200:(W*H>500000?4200:3200), parts=[], soft=["#ffe3ee","#fff4f8","#ffd0e2","#f6a6c4"];
+  for(let i=0;i<n;i++){
+    let r,a,c;
+    if(i<n*.18){ r=Math.abs(gauss())*.22; a=rnd(0,6.283); c=Math.random()<.7?"#fff1e6":"#ffd36e" }
+    else{ const arm=i%2; r=.08+Math.pow(Math.random(),.85)*.95; a=arm*Math.PI+Math.log(r+.05)*2.6+r*3.2+gauss()*(.16+.4*(1-r));
+      c=Math.random()<.55?soft[(Math.random()*4)|0]:PAL[(Math.random()*5)|0] }
+    parts.push({r,a,c,s:rnd(.6,1.7)*(1.25-r*.5),tw:rnd(0,6.28),sp:.0022/Math.sqrt(r+.12),glow:i%5===0})}
+  const ang=[0,.9,1.8,2.7,3.6,4.5,5.4,.45,1.35,2.25,3.15,4.05,4.95,5.85];
+  const stars=STARS.map((txt,i)=>({txt,r:i<7?.82:.5,a:ang[i%14]+(i<7?0:.2),c:PAL[i%5]}));
+  const spikes=Array.from({length:RM?50:90},(_,i)=>({a:i/(RM?50:90)*6.283,l:rnd(.05,.11)}));
   gal={parts,stars,spikes,rot:0,vel:0,scale:1,gather:0};
 }
-function gR(){return Math.min(W*.47,H*.34)*gal.scale}
-function gPos(r,a){const R0=gR(),aa=a+gal.rot;return[W/2+Math.cos(aa)*r*R0,H/2+Math.sin(aa)*r*R0*.8]}
+function gR(){return Math.min(W*.41,H*.36)*gal.scale}
+function gPos(r,a){const R0=gR(),aa=a+gal.rot;return[W/2+Math.cos(aa)*r*R0,H/2+Math.sin(aa)*r*R0*TILT]}
 function drawGalaxy(t){
   if(gal.scale<1) gal.scale+=(1-gal.scale)*.03;
-  gal.rot+=.0009+gal.vel; gal.vel*=.95;
-  const R0=gR();
-  const core=cx.createRadialGradient(W/2,H/2,0,W/2,H/2,R0*.45);
-  core.addColorStop(0,"rgba(255,236,200,.55)");core.addColorStop(.4,"rgba(246,166,196,.18)");core.addColorStop(1,"rgba(20,15,36,0)");
-  cx.fillStyle=core;cx.fillRect(0,0,W,H);
+  gal.rot+=.0011+gal.vel; gal.vel*=.95;
+  const R0=gR(), k=1-gal.gather*.85;
+  // гало и ядро
+  cx.save();cx.translate(W/2,H/2);cx.scale(1,TILT*1.25);
+  let g=cx.createRadialGradient(0,0,0,0,0,R0*1.1);
+  g.addColorStop(0,`rgba(246,166,196,${.32*k})`);g.addColorStop(.5,`rgba(120,60,110,${.14*k})`);g.addColorStop(1,"rgba(20,15,36,0)");
+  cx.fillStyle=g;cx.beginPath();cx.arc(0,0,R0*1.1,0,6.283);cx.fill();cx.restore();
   cx.globalCompositeOperation="lighter";
   gal.parts.forEach(p=>{
     if(!RM) p.a+=p.sp;
     let [x,y]=gPos(p.r,p.a);
-    if(p.tx!==undefined){x+= (p.tx-x)*gal.gather; y+=(p.ty-y)*gal.gather}
-    const al=.45+.4*Math.sin(t/700+p.tw); cx.globalAlpha=p.tx===undefined?al*(1-gal.gather*.85):Math.max(al,gal.gather);
-    cx.fillStyle=p.c;cx.fillRect(x,y,p.s*1.6,p.s*1.6)});
+    if(p.tx!==undefined){x+=(p.tx-x)*gal.gather;y+=(p.ty-y)*gal.gather}
+    const al=.5+.35*Math.sin(t/700+p.tw); cx.globalAlpha=p.tx===undefined?al*k:Math.max(al,gal.gather);
+    cx.fillStyle=p.c;cx.fillRect(x,y,p.s,p.s);
+    if(p.glow&&p.tx===undefined){cx.globalAlpha=.07*k;cx.beginPath();cx.arc(x,y,5,0,6.283);cx.fill()}});
   cx.globalAlpha=1;
+  const cg=cx.createRadialGradient(W/2,H/2,0,W/2,H/2,R0*.22);
+  cg.addColorStop(0,`rgba(255,250,245,${.95*k})`);cg.addColorStop(.35,`rgba(255,200,225,${.45*k})`);cg.addColorStop(1,"rgba(0,0,0,0)");
+  cx.fillStyle=cg;cx.fillRect(W/2-R0*.25,H/2-R0*.25,R0*.5,R0*.5);
   // колючки — внешнее кольцо, тоже часть её
-  cx.globalCompositeOperation="source-over";cx.strokeStyle=`rgba(214,190,214,${.28*(1-gal.gather)})`;cx.lineWidth=1.3;
-  gal.spikes.forEach(s=>{const a=s.a+gal.rot*.4,x1=W/2+Math.cos(a)*R0*1.06,y1=H/2+Math.sin(a)*R0*1.06*.8,
-    x2=W/2+Math.cos(a)*R0*(1.06+s.l),y2=H/2+Math.sin(a)*R0*(1.06+s.l)*.8;cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x2,y2);cx.stroke()});
-  // 13 звёзд
+  cx.globalCompositeOperation="source-over";cx.strokeStyle=`rgba(214,190,214,${.26*k})`;cx.lineWidth=1.2;
+  gal.spikes.forEach(s=>{const a=s.a+gal.rot*.4,[x1,y1]=[W/2+Math.cos(a)*R0*1.07,H/2+Math.sin(a)*R0*1.07*TILT],
+    [x2,y2]=[W/2+Math.cos(a)*R0*(1.07+s.l),H/2+Math.sin(a)*R0*(1.07+s.l)*TILT];cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x2,y2);cx.stroke()});
+  // звёзды-фразы
   if(gal.gather<.05) gal.stars.forEach((s,i)=>{const[x,y]=gPos(s.r,s.a);s.x=x;s.y=y;const o=open.has(i);
     const pulse=o?1:1+.35*Math.sin(t/380+i);cx.globalCompositeOperation="lighter";
-    const g=cx.createRadialGradient(x,y,0,x,y,18*pulse);g.addColorStop(0,s.c);g.addColorStop(1,"rgba(0,0,0,0)");
-    cx.fillStyle=g;cx.beginPath();cx.arc(x,y,18*pulse,0,6.283);cx.fill();cx.globalCompositeOperation="source-over";
-    cx.fillStyle="#fff";cx.beginPath();cx.arc(x,y,o?2.2:3.2,0,6.283);cx.fill();
-    if(o){cx.strokeStyle=s.c;cx.lineWidth=1.2;cx.beginPath();cx.arc(x,y,9,0,6.283);cx.stroke()}});
+    const g=cx.createRadialGradient(x,y,0,x,y,16*pulse);g.addColorStop(0,s.c);g.addColorStop(1,"rgba(0,0,0,0)");
+    cx.fillStyle=g;cx.beginPath();cx.arc(x,y,16*pulse,0,6.283);cx.fill();cx.globalCompositeOperation="source-over";
+    cx.fillStyle="#fff";cx.beginPath();cx.arc(x,y,o?2:3,0,6.283);cx.fill();
+    if(o){cx.strokeStyle=s.c;cx.lineWidth=1.2;cx.beginPath();cx.arc(x,y,8,0,6.283);cx.stroke()}});
   cx.globalCompositeOperation="source-over";
 }
 function tapGalaxy(x,y){
-  let best=-1,bd=34; gal.stars.forEach((s,i)=>{const d=Math.hypot(x-s.x,y-s.y);if(d<bd){bd=d;best=i}});
+  let best=-1,bd=30; gal.stars.forEach((s,i)=>{const d=Math.hypot(x-s.x,y-s.y);if(d<bd){bd=d;best=i}});
   if(best<0) return; const s=gal.stars[best]; open.add(best); vib(12); blip(520+best*30,.5,.09);
   const c=$("card"); c.innerHTML=""; const p=document.createElement("div"); p.textContent=s.txt; p.style.color=s.c;
   const n=document.createElement("div"); n.className="count"; n.textContent=`${open.size} из ${STARS.length}`; c.append(p,n); c.classList.add("in"); hint("");
-  clearTimeout(cardT); cardT=setTimeout(()=>{c.classList.remove("in"); if(open.size===STARS.length) finale()},open.size===STARS.length?3200:4200);
+  clearTimeout(cardT); const read=Math.max(4500,1800+s.txt.length*80);
+  cardT=setTimeout(()=>{c.classList.remove("in"); if(open.size===STARS.length&&!gal.done){gal.done=true;finale()}},read);
 }
 function buildName(){
   const o=document.createElement("canvas"),w=Math.round(Math.min(W*.86,560)),h=Math.round(w*.42);o.width=w;o.height=h;const c=o.getContext("2d");
@@ -307,6 +322,8 @@ function finale(){
   setTimeout(()=>$("final").classList.add("in"),RM?0:2600);
 }
 if(TG){$("reply").href="https://t.me/"+encodeURIComponent(TG)} else $("reply").style.display="none";
+$("back").addEventListener("click",()=>{$("final").classList.remove("in");mode="galaxy";
+  const st=()=>{gal.gather=Math.max(0,gal.gather-(RM?1:.02)); if(gal.gather>0) requestAnimationFrame(st); else {gal.parts.forEach(p=>{delete p.tx});hint("Нажимай на звёзды, чтобы перечитать")}}; st()});
 $("again").addEventListener("click",()=>{$("final").classList.remove("in");open.clear();gal=null;startSphere()});
 
 /* ---------- касания ---------- */
