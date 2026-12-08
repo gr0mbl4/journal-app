@@ -1604,14 +1604,27 @@ function occurrences(ev, from, to) {
   return out;
 }
 function nextOccurrence(ev, from) { const o = occurrences(ev, from, addDays(from, 3700)); return o[0] || null; }
-// Не сделанное разовое дело (серое или УПД) само переезжает на сегодня — до 30 дней назад; отметка ставится на исходную дату.
+// Не сделанное дело само переезжает на сегодня; отметка ставится на исходную дату.
+// Разовое — до 30 дней назад. Повторяющееся — последний пропущенный повтор, пока не наступил следующий
+// (дни рождения и «Начальник:» не переезжают).
 const CARRY_DAYS = 30;
+const noCarry = e => isBossEv(e) || /^\s*день рождения/i.test(e.title || '');
+function lastPast(e, t) {
+  if (e.date >= t) return null;
+  const o = occurrences(e, e.date, addDays(t, -1));
+  return o.length ? o[o.length - 1] : null;
+}
 function eventsOn(d) {
   const out = [], t = today();
   for (const e of S.events) if (occurrences(e, d, d).length) out.push({ ev: e, date: d, done: Array.isArray(e.done) && e.done.includes(d) });
   if (d === t) for (const e of S.events) {
-    if (e.repeat || !e.date || e.date >= t || e.date < addDays(t, -CARRY_DAYS)) continue;
-    if (!(Array.isArray(e.done) && e.done.includes(e.date))) out.push({ ev: e, date: e.date, done: false, carried: true });
+    if (!e.date || e.date >= t) continue;
+    let od;
+    if (e.repeat) {
+      if (noCarry(e) || occurrences(e, t, t).length) continue;
+      od = lastPast(e, t);
+    } else od = e.date >= addDays(t, -CARRY_DAYS) ? e.date : null;
+    if (od && !(Array.isArray(e.done) && e.done.includes(od))) out.push({ ev: e, date: od, done: false, carried: true });
   }
   return out.sort((a, b) => (a.ev.time || '') < (b.ev.time || '') ? -1 : (a.ev.time || '') > (b.ev.time || '') ? 1 : 0);
 }
