@@ -42,7 +42,7 @@ const LET = 'АБВГДЕЖЗИК';
 const DOTS = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></svg>';
 const LS = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (_) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } },
   del(k) { try { localStorage.removeItem(k); } catch (_) {} }
 };
 
@@ -217,7 +217,16 @@ const GH = {
   }
 };
 let docsT = null;
-function saveDocs() { clearTimeout(docsT); docsT = setTimeout(() => LS.set('bj-docs', GH.docs), 400); }
+function saveDocs() {
+  clearTimeout(docsT);
+  docsT = setTimeout(() => {
+    const slim = {};
+    for (const [k, v] of Object.entries(GH.docs || {})) {
+      if (v && (v.text == null || v.text.length <= 60000)) slim[k] = v;
+    }
+    if (!LS.set('bj-docs', slim)) LS.del('bj-docs');
+  }, 400);
+}
 function b64enc(str) {
   const bytes = new TextEncoder().encode(str);
   let bin = '';
@@ -745,7 +754,13 @@ function applyData(d) {
   if (Array.isArray(d.inbox)) S.inbox = d.inbox;
 }
 function cacheNow() {
-  LS.set('bj-cache', { config: S.config, lessons: { lessons: S.lessons }, plan: { studyDays: S.studyDays, sportMoves: S.sportMoves, sportExtra: S.sportExtra, duties: S.duties, absences: S.absences, studyLog: S.studyLog, dayOrder: S.dayOrder }, body: S.body, quarters: S.quarters, english: S.english, benefits: S.benefits, shop: S.shop, books: S.books, exercises: S.ex, quiz: S.quiz, pages: { pages: S.pages || [] }, learned: { map: S.learned }, events: { events: S.events }, recipes: { recipes: S.recipes }, meals: S.meals, requests: { requests: S.requests }, ideas: { ideas: S.ideas }, reviews: { reviews: S.reviews }, portfolio: S.portfolio, sleep: S.sleep, curriculum: S.curriculum, money: S.money, workouts: S.workouts, inbox: S.inbox, ts: S.lastLoad });
+  const snap = { config: S.config, lessons: { lessons: S.lessons }, plan: { studyDays: S.studyDays, sportMoves: S.sportMoves, sportExtra: S.sportExtra, duties: S.duties, absences: S.absences, studyLog: S.studyLog, dayOrder: S.dayOrder }, body: S.body, quarters: S.quarters, english: S.english, benefits: S.benefits, shop: S.shop, books: S.books, exercises: S.ex, quiz: S.quiz, pages: { pages: S.pages || [] }, learned: { map: S.learned }, events: { events: S.events }, recipes: { recipes: S.recipes }, meals: S.meals, requests: { requests: S.requests }, ideas: { ideas: S.ideas }, reviews: { reviews: S.reviews }, portfolio: S.portfolio, sleep: S.sleep, curriculum: S.curriculum, money: S.money, workouts: S.workouts, inbox: S.inbox, ts: S.lastLoad };
+  if (LS.set('bj-cache', snap)) return;
+  LS.del('bj-docs');
+  if (LS.set('bj-cache', snap)) return;
+  snap.requests = { requests: (S.requests || []).slice(-100) };
+  snap.ideas = { ideas: (S.ideas || []).slice(-80) };
+  LS.set('bj-cache', snap);
 }
 async function fetchMonths(prefix, keys, empty) {
   const res = await Promise.all(keys.map(k => readDoc(prefix + k + '.json')));
@@ -814,7 +829,23 @@ async function ensureWorkouts(keys) {
 /* ---------- офлайн: очередь записей и слияние ---------- */
 // Без сети запись применяется к сохранённой копии файла и ждёт в очереди.
 // При появлении сети изменения накладываются на свежую версию с GitHub (трёхстороннее слияние: база → моё → их).
-const OQ = { get() { return LS.get('bj-queue') || {}; }, set(q) { if (Object.keys(q).length) LS.set('bj-queue', q); else LS.del('bj-queue'); } };
+const OQ = {
+  _mem: null,
+  get() { return this._mem ? Object.assign({}, this._mem) : (LS.get('bj-queue') || {}); },
+  set(q) {
+    if (Object.keys(q).length) {
+      this._mem = Object.assign({}, q);
+      if (!LS.set('bj-queue', q)) {
+        LS.del('bj-docs');
+        LS.del('bj-cache');
+        LS.set('bj-queue', q);
+      }
+    } else {
+      this._mem = null;
+      LS.del('bj-queue');
+    }
+  }
+};
 const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const keyOf = x => isObj(x) && x.id != null ? 'id:' + x.id : 'j:' + JSON.stringify(x);
