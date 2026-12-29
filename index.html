@@ -1647,6 +1647,377 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
 .pg-cnt{display:flex;align-items:center;gap:10px;margin:10px 0}.pg-cl{flex:1}.pg-cnt b{min-width:64px;text-align:center}
 .cu-today{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:100%;margin-top:10px;padding:8px 12px;border-radius:12px;border:1px solid var(--line,rgba(127,127,127,.22));background:var(--glass-2);color:inherit;font:inherit;font-size:13px;text-align:left}
 .cu-today .m{color:var(--muted)}.cu-tk b{font-weight:600}.cu-tk.hot{color:#D0453B}
+
+/* ===== Liquid Glass v3 + UI Motion Craft (19 принципов: физика, карточки, слайды, свайп-календарь) ===== */
+:root{
+  --ease-out:cubic-bezier(.22,1,.36,1);
+  --ease-spring:cubic-bezier(.34,1.38,.64,1);
+  --ease-io:cubic-bezier(.45,0,.2,1);
+  --t-fast:150ms; --t-med:230ms; --t-sheet:260ms;
+  --today-red:#E53935;
+  --work-tint:#3B82F6; --home-tint:#10B981;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --today-red:#FF5A5F; --work-tint:#60A5FA; --home-tint:#34D399; }
+}
+
+/* 1-4. Сжатие/разжатие, быстрый тайминг, плавный разгон/торможение */
+.btn,.icon-btn,.ms,.chip-btn,.mi,.wk-c,.wk-cal-btn,.dc-sport-go,.dc-view-btn,.sp-sw-btn,.td-c,.sb,.dc-empty-add{
+  transition:transform var(--t-fast) var(--ease-spring), background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out), opacity var(--t-fast) var(--ease-out);
+  -webkit-tap-highlight-color:transparent;
+}
+.btn:active,.icon-btn:active,.ms:active,.chip-btn:active,.wk-c:active,.wk-cal-btn:active,.dc-sport-go:active,.dc-view-btn:active,.sp-sw-btn:active,.sb:active,.dc-empty-add:active{
+  transform:scale(.96);
+}
+.td-c:active{transform:scale(.86)}
+.td-c.pop{animation:chkPop .32s var(--ease-spring)}
+@keyframes chkPop{0%{transform:scale(.82)}48%{transform:scale(1.18)}100%{transform:scale(1)}}
+.num-pop{animation:numPop .26s var(--ease-spring)}
+@keyframes numPop{0%{transform:scale(1)}45%{transform:scale(1.14)}100%{transform:scale(1)}}
+.shake{animation:errShake .28s var(--ease-io)}
+@keyframes errShake{0%,100%{transform:translateX(0)}22%{transform:translateX(-6px)}46%{transform:translateX(5px)}70%{transform:translateX(-3px)}88%{transform:translateX(2px)}}
+
+/* шторка и тост — пружинное появление и плавный scrim */
+.sheet-backdrop{animation:scrimIn .2s var(--ease-out)}
+@keyframes scrimIn{from{opacity:0}to{opacity:1}}
+.sheet-panel{animation:sheetUp var(--t-sheet) var(--ease-out);transform-origin:bottom center}
+@keyframes sheetUp{from{transform:translateY(34px) scale(.985);opacity:.4}to{transform:none;opacity:1}}
+.sheet-panel.snap{transition:transform .26s var(--ease-out)}
+.toast{animation:toastIn .22s var(--ease-spring)}
+@keyframes toastIn{from{transform:translateX(-50%) translateY(14px) scale(.94);opacity:0}to{transform:translateX(-50%) translateY(0) scale(1);opacity:1}}
+
+/* поочерёдное появление и связь с направлением даты */
+@keyframes cardIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes stageRight{from{opacity:.35;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes stageLeft{from{opacity:.35;transform:translateX(-24px)}to{opacity:1;transform:none}}
+.stage-anim-r{animation:stageRight .22s var(--ease-out)}
+.stage-anim-l{animation:stageLeft .22s var(--ease-out)}
+.dc-card{animation:cardIn .24s var(--ease-out) backwards;animation-delay:calc(min(var(--st,0),5) * 32ms)}
+.td-i{transition:transform .18s var(--ease-out), opacity var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out)}
+
+/* ===== Верхний свайп-календарь (протяжный свайп + отдельная кнопка календаря справа) ===== */
+.wk-bar{
+  display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px;align-items:stretch;
+  margin:10px 0 12px;
+}
+.wk-strip-shell{
+  position:relative;min-width:0;border-radius:20px;overflow:hidden;
+  --gt:transparent;
+  background-image:linear-gradient(155deg,var(--lg-a),var(--lg-b))!important;
+  border:1px solid var(--lg-rim)!important;
+  box-shadow:inset 0 1px 0 var(--lg-hi),var(--lg-drop)!important;
+  -webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);
+}
+.wk-strip-scroll{
+  display:flex;gap:3px;overflow-x:auto;overflow-y:hidden;
+  padding:6px 7px;
+  scroll-snap-type:x proximity;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+  cursor:grab;user-select:none;-webkit-user-select:none;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 10px),transparent 100%);
+  mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 10px),transparent 100%);
+}
+.wk-strip-scroll.grabbing{cursor:grabbing;scroll-snap-type:none}
+.wk-strip-scroll::-webkit-scrollbar{display:none}
+.wk-c{
+  position:relative;flex:0 0 calc((100% - 18px) / 7);min-width:44px;
+  display:grid;justify-items:center;align-content:center;gap:2px;
+  padding:5px 2px 4px;border-radius:14px;border:1px solid transparent;
+  background:transparent;color:var(--ink);font:inherit;cursor:pointer;
+  scroll-snap-align:center;
+}
+.wk-mon{
+  position:absolute;top:1px;left:50%;transform:translateX(-50%);
+  font:700 8.5px/1 var(--f-mono);text-transform:uppercase;letter-spacing:.03em;
+  color:var(--muted);opacity:.85;white-space:nowrap;
+}
+.wk-c.has-mon{padding-top:11px}
+.wk-c.today{
+  background:transparent!important;background-image:none!important;
+  border-color:color-mix(in srgb,var(--today-red) 72%,transparent)!important;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--today-red) 30%,transparent)!important;
+}
+.wk-c.today,.wk-c.today *{color:var(--ink)!important}
+.wk-c.today .wk-n{color:var(--today-red)!important}
+.wk-c.sel{
+  background-image:linear-gradient(155deg,var(--pill-bg),color-mix(in srgb,var(--pill-bg) 84%,transparent))!important;
+  border-color:var(--lg-pill-rim)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 6px 16px -8px rgba(0,0,0,.45)!important;
+}
+.wk-c.sel,.wk-c.sel *{color:var(--pill-ink)!important}
+.wk-c.sel.today{
+  border-color:var(--today-red)!important;
+  box-shadow:inset 0 0 0 1.5px var(--today-red),0 6px 16px -8px rgba(229,57,53,.45)!important;
+}
+.wk-c.sel .wk-dw{opacity:.82}
+.wk-c .cal-duty{position:absolute;top:2px;right:3px;font-size:8px;line-height:1.1;padding:1px 3px;pointer-events:none}
+.wk-cal-btn{
+  display:grid;place-items:center;padding:0;border-radius:20px;cursor:pointer;color:var(--ink);
+  --gt:transparent;
+  background-color:transparent!important;
+  background-image:linear-gradient(155deg,var(--lg-a),var(--lg-b))!important;
+  border:1px solid var(--lg-rim)!important;
+  box-shadow:inset 0 1px 0 var(--lg-hi),var(--lg-drop)!important;
+  -webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);
+}
+.wk-cal-btn svg{width:22px;height:22px}
+.wk-cal-btn:hover{filter:brightness(1.04)}
+
+/* Полный календарь на месяц: сегодняшний день обведён КРАСНЫМ */
+.cal-cell.today{
+  --gt:var(--today-red);
+  border:2px solid var(--today-red)!important;
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--today-red) 35%,transparent),inset 0 1px 0 var(--lg-hi),var(--lg-drop)!important;
+}
+.cal-cell.today .cal-num{
+  display:inline-grid;place-items:center;width:24px;height:24px;border-radius:999px;
+  border:1.8px solid var(--today-red);color:var(--today-red)!important;
+  background:color-mix(in srgb,var(--today-red) 14%,transparent);
+  font-weight:800;line-height:1;
+}
+
+/* ===== Заголовок дня + переключатель Стопка / Слайды ===== */
+.day-bar{display:flex;align-items:center;gap:8px;margin:2px 2px 10px}
+.day-title{flex:1;min-width:0;display:grid;gap:1px}
+.day-title-row{display:flex;align-items:center;gap:8px;min-width:0}
+.day-title b{font:800 22px/1.12 var(--f-disp);letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day-title small{font-size:12.5px;color:var(--muted)}
+.day-back-btn{
+  border:1px solid var(--lg-rim);border-radius:999px;padding:4px 10px;
+  background:var(--glass-2);color:var(--today-red);font:600 12px/1.2 var(--f-body);
+  cursor:pointer;white-space:nowrap;flex:0 0 auto;
+}
+.dc-view-seg{
+  display:inline-grid;grid-auto-flow:column;gap:2px;padding:3px;border-radius:999px;
+  background-image:linear-gradient(155deg,var(--lg-a),var(--lg-b))!important;
+  border:1px solid var(--lg-rim)!important;
+  box-shadow:inset 0 1px 0 var(--lg-hi)!important;
+  -webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);
+  flex:0 0 auto;
+}
+.dc-view-btn{
+  border:0;background:transparent;color:var(--muted);border-radius:999px;
+  padding:5px 9px;font:600 12px/1 var(--f-body);cursor:pointer;display:inline-flex;align-items:center;gap:4px;min-height:30px;
+}
+.dc-view-btn svg{width:14px;height:14px}
+.dc-view-btn[aria-pressed="true"]{
+  background-image:linear-gradient(155deg,var(--pill-bg),color-mix(in srgb,var(--pill-bg) 82%,transparent))!important;
+  color:var(--pill-ink)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 4px 12px -6px rgba(0,0,0,.45)!important;
+}
+
+/* ===== Карточки дня: На работе / Дома / Тренировка (прямоугольные Liquid Glass) ===== */
+.dc-deck{display:grid;gap:12px;margin:0 0 14px}
+.dc-card{
+  position:relative;border-radius:24px;padding:14px;display:grid;gap:10px;
+  --gt:transparent;
+  background-color:transparent!important;
+  background-image:linear-gradient(155deg,color-mix(in srgb,var(--gt) 24%,var(--lg-a)),color-mix(in srgb,var(--gt) 9%,var(--lg-b)))!important;
+  border:1px solid color-mix(in srgb,var(--gt) 44%,var(--lg-rim))!important;
+  box-shadow:inset 0 1.5px 0 var(--lg-hi),inset 1px 0 0 rgba(255,255,255,.08),var(--lg-drop)!important;
+  -webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);
+  transition:transform .24s var(--ease-out), border-color .18s var(--ease-out), box-shadow .22s var(--ease-out), opacity .18s var(--ease-out);
+}
+.dc-card.dc-work{--gt:var(--work-tint)}
+.dc-card.dc-home{--gt:var(--home-tint)}
+.dc-card.dc-sport{--gt:var(--sport)}
+.dc-card.dc-sport.is-active{
+  --gt:var(--sport);
+  border-color:color-mix(in srgb,var(--sport) 72%,var(--lg-rim))!important;
+  box-shadow:inset 0 1.5px 0 var(--lg-hi),0 0 0 1px color-mix(in srgb,var(--sport) 28%,transparent),0 18px 40px -18px color-mix(in srgb,var(--sport) 55%,rgba(0,0,0,.5))!important;
+}
+.dc-card.is-complete{
+  border-color:color-mix(in srgb,var(--money) 65%,var(--lg-rim))!important;
+}
+.dc-card.drop-hover{
+  transform:scale(1.015);
+  border-color:color-mix(in srgb,var(--gt) 95%,#fff)!important;
+  box-shadow:inset 0 1.5px 0 var(--lg-hi),0 0 0 2.5px color-mix(in srgb,var(--gt) 65%,transparent),var(--lg-drop)!important;
+}
+.dc-h{display:flex;align-items:center;gap:10px;min-height:30px}
+.dc-ic{
+  width:32px;height:32px;border-radius:11px;display:grid;place-items:center;flex:0 0 auto;
+  background:color-mix(in srgb,var(--gt) 22%,var(--glass-2));
+  color:color-mix(in srgb,var(--gt) 85%,var(--ink));
+  border:1px solid color-mix(in srgb,var(--gt) 40%,var(--lg-rim));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45);
+}
+.dc-ic svg{width:17px;height:17px}
+.dc-ht{flex:1;min-width:0;display:grid;gap:1px}
+.dc-ht b{font:700 16.5px/1.2 var(--f-disp);letter-spacing:-.01em}
+.dc-ht small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dc-cnt{
+  font:700 12px/1 var(--f-mono);color:var(--muted);
+  padding:5px 9px;border-radius:999px;background:var(--glass-3);border:1px solid var(--lg-rim);
+  white-space:nowrap;flex:0 0 auto;
+}
+.dc-card.is-complete .dc-cnt{color:var(--good);border-color:color-mix(in srgb,var(--money) 55%,var(--lg-rim))}
+.dc-bar{height:5px;border-radius:999px;background:color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden;margin:-2px 0 0}
+.dc-bar i{display:block;height:100%;border-radius:999px;background:color-mix(in srgb,var(--gt) 85%,var(--ink));transition:width .32s var(--ease-out)}
+.dc-card.is-complete .dc-bar i{background:var(--money)!important}
+.dc-list{display:grid;gap:7px;min-height:4px}
+.dc-card.is-empty{padding:11px 14px;gap:0}
+.dc-card.is-empty .dc-list{display:none}
+.dc-card.is-empty .td-add{display:none}
+.dc-card.is-empty.show-add{gap:9px}
+.dc-card.is-empty.show-add .td-add{display:block}
+.cross-dragging .dc-card.is-empty{padding:14px;gap:8px}
+.cross-dragging .dc-card.is-empty .dc-list{display:grid;min-height:54px;border:1.5px dashed color-mix(in srgb,var(--gt) 55%,var(--lg-rim));border-radius:15px;place-items:center}
+.cross-dragging .dc-card.is-empty .dc-list::before{content:"Перетащи сюда";font:600 13px var(--f-body);color:var(--muted)}
+.cross-dragging .dc-card.is-empty .dc-list:has(.drag-ph)::before{display:none}
+.dc-empty-add{
+  width:32px;height:32px;border-radius:999px;border:1px solid var(--lg-rim);
+  background:var(--glass-2);color:var(--ink);font:600 18px/1 var(--f-body);
+  display:grid;place-items:center;cursor:pointer;flex:0 0 auto;
+}
+.dc-card .td-add{margin-top:2px}
+.dc-card .td-add-in{padding:9px 12px;font-size:14.5px;min-height:40px;border-radius:14px}
+.dc-card .td-i{padding:10px 8px 10px 13px;border-radius:15px}
+.dc-card .td-t{font-size:16px;font-weight:600}
+
+/* Карточка тренировки */
+.dc-live{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;
+  font:700 11.5px/1 var(--f-mono);color:var(--sport);
+  background:color-mix(in srgb,var(--sport) 18%,var(--glass-2));
+  border:1px solid color-mix(in srgb,var(--sport) 55%,var(--lg-rim));
+  white-space:nowrap;
+}
+.live-dot{
+  width:7px;height:7px;border-radius:50%;background:var(--sport);
+  box-shadow:0 0 0 0 color-mix(in srgb,var(--sport) 70%,transparent);
+  animation:livePulse 1.8s var(--ease-out) infinite;
+}
+@keyframes livePulse{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--sport) 75%,transparent)}
+  70%{box-shadow:0 0 0 7px transparent}
+  100%{box-shadow:0 0 0 0 transparent}
+}
+.dc-sport-ex{display:flex;flex-wrap:wrap;gap:5px}
+.dc-sport-chip{
+  font-size:12px;padding:4px 10px;border-radius:999px;
+  background:rgba(255,255,255,.52);border:1px solid var(--lg-rim);color:var(--ink);
+  max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+@media (prefers-color-scheme: dark){
+  .dc-sport-chip{background:rgba(255,255,255,.09)}
+}
+.dc-sport-foot{display:flex;align-items:center;gap:8px;margin-top:2px}
+.dc-sport-go{flex:1;min-height:42px}
+.dc-sport-hint{
+  font:500 11.5px var(--f-mono);color:var(--muted);text-align:center;
+  display:flex;align-items:center;justify-content:center;gap:6px;opacity:.85;margin-top:-2px;
+}
+.dc-sport-pill{
+  display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  padding:10px 14px;border-radius:18px;cursor:pointer;color:var(--ink);font:inherit;
+  --gt:var(--sport);
+  background-color:transparent!important;
+  background-image:linear-gradient(155deg,color-mix(in srgb,var(--sport) 26%,var(--lg-a)),color-mix(in srgb,var(--sport) 10%,var(--lg-b)))!important;
+  border:1px solid color-mix(in srgb,var(--sport) 55%,var(--lg-rim))!important;
+  box-shadow:inset 0 1px 0 var(--lg-hi),var(--lg-drop)!important;
+  -webkit-backdrop-filter:var(--lg-blur);backdrop-filter:var(--lg-blur);
+  animation:cardIn .22s var(--ease-spring);
+}
+.dc-sport-pill b{font-size:14.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dc-sport-pill span{font:600 12px var(--f-mono);color:var(--sport);white-space:nowrap}
+
+/* ===== Режим «Слайды» (горизонтальная свайп-карусель карточек) ===== */
+.dc-slides-wrap{display:grid;gap:10px;margin:0 0 14px}
+.dc-dots{display:flex;gap:6px;justify-content:center}
+.dc-dot{
+  border:1px solid var(--lg-rim);border-radius:999px;padding:6px 13px;min-height:34px;
+  background-image:linear-gradient(155deg,var(--lg-a),var(--lg-b))!important;
+  color:var(--muted);font:600 13px/1 var(--f-body);cursor:pointer;
+  display:inline-flex;align-items:center;gap:6px;
+  transition:transform var(--t-fast) var(--ease-spring), color var(--t-fast), border-color var(--t-fast);
+}
+.dc-dot.on{
+  background-image:linear-gradient(155deg,var(--pill-bg),color-mix(in srgb,var(--pill-bg) 82%,transparent))!important;
+  color:var(--pill-ink)!important;border-color:var(--lg-pill-rim)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 16px -8px rgba(0,0,0,.45)!important;
+}
+.dc-dot:active{transform:scale(.95)}
+.dc-slides-track{
+  display:flex;gap:12px;overflow-x:auto;overflow-y:visible;
+  scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;
+  overscroll-behavior-x:contain;scrollbar-width:none;
+  margin:0 -16px;padding:2px 16px 8px;
+}
+.dc-slides-track::-webkit-scrollbar{display:none}
+.dc-slide{
+  flex:0 0 calc(100% - 14px);min-width:0;scroll-snap-align:center;scroll-snap-stop:always;
+  display:grid;gap:12px;align-content:start;
+  transition:transform .25s var(--ease-out), opacity .25s var(--ease-out);
+}
+.dc-slide.is-side{transform:scale(.965);opacity:.82}
+
+/* ===== Перетаскивание задач между карточками (Cross-Card Drag) ===== */
+.drag-float{
+  position:fixed!important;z-index:95!important;pointer-events:none!important;margin:0!important;
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.8),0 22px 44px -14px rgba(0,0,0,.42)!important;
+  will-change:transform;
+}
+.drag-ph{
+  border-radius:15px;border:1.5px dashed color-mix(in srgb,var(--ink) 32%,var(--lg-rim));
+  background:color-mix(in srgb,var(--ink) 6%,transparent);
+  transition:height .14s var(--ease-out);
+}
+body.is-cross-drag{overscroll-behavior:contain;touch-action:none}
+
+/* ===== Свайп внутри шторки тренировки: Тренировка ⇄ Задачи дня ===== */
+.sp-sw-bar{
+  display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:999px;
+  margin:0 0 12px;
+  background-image:linear-gradient(155deg,var(--lg-a),var(--lg-b))!important;
+  border:1px solid var(--lg-rim)!important;
+  box-shadow:inset 0 1px 0 var(--lg-hi)!important;
+}
+.sp-sw-btn{
+  border:0;border-radius:999px;background:transparent;color:var(--muted);
+  font:600 13.5px/1 var(--f-body);padding:9px 10px;min-height:38px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.sp-sw-btn[aria-selected="true"]{
+  background-image:linear-gradient(155deg,var(--pill-bg),color-mix(in srgb,var(--pill-bg) 82%,transparent))!important;
+  color:var(--pill-ink)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 5px 14px -7px rgba(0,0,0,.45)!important;
+}
+.sheet-panel{overflow-x:hidden}
+.sp-sw-vp{overflow:clip;margin:0 -16px;padding:0 16px}
+.sp-sw-track{
+  display:grid;grid-template-columns:100% 100%;column-gap:24px;
+  transition:transform .26s var(--ease-out);will-change:transform;
+}
+.sp-sw-track.show-tasks{transform:translateX(calc(-100% - 24px))}
+.sp-sw-track.swiping{transition:none}
+.sp-pane{min-width:0;max-width:100%;overflow-x:clip}
+.sp-tasks-pane .dc-deck{margin-bottom:8px}
+
+/* ===== Компактный сворачиваемый блок «Грудь в огне» (Круг) ===== */
+details.blk.cxo{padding:0}
+details.blk.cxo>summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:11px 12px;cursor:pointer;list-style:none}
+details.blk.cxo>summary::-webkit-details-marker{display:none}
+details.blk.cxo[open]{padding-bottom:10px}
+details.blk.cxo[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+details.blk.cxo>:not(summary){margin-inline:10px}
+.cxo-chk{margin:2px 10px 8px!important;font-weight:600}
+.wk-prog.is-complete{border-color:color-mix(in srgb,var(--money) 65%,var(--lg-rim))!important}
+.wk-prog.is-complete .wp-bar i{background:var(--money)!important}
+.wk-prog.is-complete .wp-t{color:var(--good)}
+.wp-bar i{transition:width .28s var(--ease-out)}
+
+/* Прогресс-бар дня: 100% мягкое свечение */
+.td-bar i{transition:width .32s var(--ease-out)}
+
+/* Событие: переключатель места (Авто / На работе / Дома) */
+.ev-place-seg{margin-top:4px}
+
+@media (prefers-reduced-motion: reduce){
+  .dc-card,.stage-anim-r,.stage-anim-l,.sheet-panel,.sheet-backdrop,.toast,.td-c.pop,.num-pop,.shake,.live-dot{animation:none!important}
+  .btn,.icon-btn,.ms,.chip-btn,.mi,.wk-c,.wk-cal-btn,.dc-card,.dc-slide,.sp-sw-track,.wp-bar i,.dc-bar i,.td-i{transition:none!important}
+}
 </style>
 </head>
 <body>
@@ -1826,6 +2197,6 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261228a"></script>
+<script src="app.js?v=20261229a"></script>
 </body>
 </html>

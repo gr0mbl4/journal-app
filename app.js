@@ -247,7 +247,7 @@ const S = {
   ideas: [], sleep: { days: {} }, curriculum: { blocks: [] }, ex: { cats: [], items: [], complexes: [] }, exCat: 'all', exQ: '', media: {}, notes: null, notesErr: null, notesLoading: false, noteCache: {},
   openCur: new Set(), touchedCur: new Set(), showAllDone: false,
   english: { cards: {}, sessions: [] }, benefits: { items: {} }, books: { books: [], progress: {}, listen: {} }, shop: LS.get('bj-shop') || { items: [] },
-  money: {}, workouts: {}, fresh: new Set(), dirty: new Set(), tab: 'plan', open: new Set(), reviews: [], rev: null, portfolio: null, notesDays: LS.get('bj-notes-days'), duties: {}, absences: [], studyLog: [], body: { weight: {} }, quarters: {}, inbox: [], period: null, periodP: null, calMonth: monthKey(today()), foodDate: today(), img: {},
+  money: {}, workouts: {}, fresh: new Set(), dirty: new Set(), tab: 'plan', open: new Set(), reviews: [], rev: null, portfolio: null, notesDays: LS.get('bj-notes-days'), duties: {}, absences: [], studyLog: [], body: { weight: {} }, quarters: {}, inbox: [], period: null, periodP: null, calMonth: monthKey(today()), planDate: today(), planDir: 0, planView: LS.get('bj-plan-view') || 'cards', sportTucked: {}, stripInit: false, foodDate: today(), img: {},
   shift: {}, cur: null, sportList: [], studyCache: null, lastToday: today(), slotsSig: '', pending: 0
 };
 
@@ -1338,6 +1338,70 @@ function progTip(x, before, blockType) {
   }
   return `<span class="ex-prog">↗ ${tip}</span>`;
 }
+function workoutSetDone(x, s) {
+  if (!s) return false;
+  if (x && x.lr) return s.rL != null || s.rR != null || s.r != null;
+  return s.r != null;
+}
+function workoutProgressStats(i, ses) {
+  if (!i || !ses) return { done: 0, total: 0, pct: 0 };
+  const { src } = wkSrc(i);
+  let done = 0, total = 0;
+  (ses.blocks || []).forEach((b, bi) => {
+    const sb = (src && src[bi]) || null;
+    if (b.type === 'Круг' && ses.replaced !== 'custom') {
+      total++;
+      const oldNote = (sb && sb.note) || (sb && Array.isArray(sb.ex) ? sb.ex.map(x => x && x.note).filter(Boolean).join('') : '');
+      if ((sb && sb.done) || String(oldNote || '').trim()) done++;
+      return;
+    }
+    (b.ex || []).forEach((x, ei) => {
+      const v = (sb && sb.ex && sb.ex[ei]) || null;
+      if (x.log === 'wr' || x.log === 'r') {
+        const n = Math.max(exSets(x, b), (v && Array.isArray(v.sets) ? v.sets.length : 0));
+        for (let r = 0; r < n; r++) {
+          total++;
+          if (workoutSetDone(x, v && v.sets && v.sets[r])) done++;
+        }
+      } else if (x.log === 'check') { total++; if (v && v.done) done++; }
+      else if (x.log === 'note') { total++; if (v && v.note && String(v.note).trim()) done++; }
+    });
+  });
+  return { done, total, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function blocksHaveAnyValue(blocks, includeCx) {
+  if (!Array.isArray(blocks)) return false;
+  for (const b of blocks) {
+    if (!b) continue;
+    if (b.type === 'Круг') {
+      if (b.done || (b.note && String(b.note).trim())) return true;
+      if (includeCx && b.cxTouched) return true;
+      continue;
+    }
+    for (const x of b.ex || []) {
+      if (!x) continue;
+      if (x.done) return true;
+      if (x.note && String(x.note).trim()) return true;
+      if (Array.isArray(x.sets)) {
+        for (const s of x.sets) {
+          if (!s) continue;
+          if (s.w != null || s.r != null || s.rL != null || s.rR != null) return true;
+          if (Array.isArray(s.drops) && s.drops.some(d => d && (d.w != null || d.r != null))) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+// Тренировка считается начатой после первого введённого значения и остаётся сверху, пока не завершена
+function workoutHasAnyValue(i) {
+  if (!i || i.state) return false;
+  const draft = LS.get('bj-draft-' + i.id);
+  if (draft && blocksHaveAnyValue(draft.blocks, !!draft.touched)) return true;
+  const log = logFor(i);
+  if (log && blocksHaveAnyValue(log.blocks, false)) return true;
+  return false;
+}
 function workoutForm(i, ses) {
   const c = S.cur && S.cur.type === 'sport' && S.cur.id === i.id ? S.cur : { rows: {}, times: {} };
   c.rows = c.rows || {}; c.times = c.times || {};
@@ -1373,7 +1437,7 @@ function workoutForm(i, ses) {
           if (p && (!prevDate || p.date > prevDate)) prevDate = p.date;
           const ps = (p && p.sets[r - 1]) || {};
           const k = bi + '-' + o.ei + '-' + r, lab = r + letter.get(o.ei), nm = o.x.name + ', подход ' + r;
-          total++; if (s.w != null || s.r != null) filled++;
+          total++; if (workoutSetDone(o.x, s)) filled++;
           const rIn = stepper(`lg-${k}-r`, s.r != null ? s.r : '', ps.r != null ? ps.r : 'повт', 'numeric', nm + ', повторы', k, 'r');
           let row;
           if (o.x.lr) {
@@ -1413,12 +1477,33 @@ function workoutForm(i, ses) {
   const dl = exItems().length ? `<datalist id="ex-dl">${exItems().map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>` : '';
   return `<div class="wk-prog" id="wk-prog"></div><div class="wk-list" data-sort="wk">${html}</div>` + dl + (info.length ? `<p class="note">${info.join(' ')}</p>` : '');
 }
+let lastWkDone = -1;
 function wkProgress() {
   const box = document.getElementById('wk'); if (!box) return;
   let done = 0, total = 0;
   box.querySelectorAll('.blk').forEach(bl => {
     let bd = 0, bt = 0;
-    bl.querySelectorAll('.set:not(.drop-row)').forEach(row => { bt++; if (Array.from(row.querySelectorAll('input')).some(x => x.value.trim())) bd++; });
+    if (bl.classList.contains('cxo')) {
+      bt = 1;
+      const ck = bl.querySelector('.cxo-chk input[type=checkbox]');
+      const nt = bl.querySelector('.cxo-note');
+      if ((ck && ck.checked) || (nt && nt.value.trim())) bd = 1;
+      const cEl = bl.querySelector('.bf-c');
+      if (cEl) {
+        if (!cEl.dataset.def) cEl.dataset.def = cEl.textContent;
+        cEl.textContent = bd ? '✓' : cEl.dataset.def;
+      }
+      bl.classList.toggle('full', bd >= bt);
+      done += bd; total += bt;
+      return;
+    }
+    // Прогресс-бар считает подход выполненным только после ввода повторений (а не веса)
+    bl.querySelectorAll('.set:not(.drop-row)').forEach(row => {
+      bt++;
+      const repInputs = Array.from(row.querySelectorAll('input')).filter(x => /-(r|rl|rr)$/.test(x.id));
+      const checkInputs = repInputs.length ? repInputs : Array.from(row.querySelectorAll('input'));
+      if (checkInputs.some(x => x.value.trim() !== '')) bd++;
+    });
     bl.querySelectorAll('input[type=checkbox]').forEach(x => { bt++; if (x.checked) bd++; });
     bl.querySelectorAll('.note-in').forEach(x => { bt++; if (x.value.trim()) bd++; });
     const cEl = bl.querySelector('.bf-c'); if (cEl) cEl.textContent = bd + '/' + bt;
@@ -1427,7 +1512,13 @@ function wkProgress() {
   });
   const p = document.getElementById('wk-prog'); if (!p) return;
   const pct = total ? Math.round(done / total * 100) : 0;
+  p.classList.toggle('is-complete', total > 0 && done >= total);
   p.innerHTML = `<span class="wp-bar"><i style="width:${pct}%"></i></span><span class="wp-t">${done} из ${total}</span>`;
+  if (lastWkDone >= 0 && done !== lastWkDone) {
+    const tEl = p.querySelector('.wp-t');
+    if (tEl) { tEl.classList.remove('num-pop'); void tEl.offsetWidth; tEl.classList.add('num-pop'); }
+  }
+  lastWkDone = done;
 }
 function collectLog(ses) {
   let any = false;
@@ -1437,9 +1528,11 @@ function collectLog(ses) {
   const blocks = ses.blocks.map((b, bi) => b.type === 'Круг' && document.getElementById(`cxp-${bi}-reps`) ? (() => {
     const cx = {}; CXP.forEach(([f]) => { const v = num(`cxp-${bi}-${f}`); if (v != null) cx[f] = v; });
     const noteEl = document.getElementById(`cxn-${bi}`), note = noteEl ? noteEl.value.trim() : '';
-    if (Object.keys(cx).length || note) any = true;
+    const doneEl = document.getElementById(`cxd-${bi}`), done = !!(doneEl && doneEl.checked);
+    if (Object.keys(cx).length || note || done) any = true;
     const ex = (b.ex || []).map(x => ({ name: x.name, log: 'cx' })).concat(cxOnce(inst).filter(o => o.bi === bi).map(o => ({ name: o.name, log: 'cx', once: true })));
-    const o = { type: 'Круг', ex, cx }; if (b.title) o.title = b.title; if (note) o.note = note;
+    const o = { type: 'Круг', ex, cx }; if (b.title) o.title = b.title; if (note) o.note = note; if (done) o.done = true;
+    if (c.cxTouched && c.cxTouched[bi]) o.cxTouched = true;
     return o;
   })() : ({ type: b.type || '', ex: (b.ex || []).map((x, ei) => {
     const o = { name: x.name, log: x.log || 'check' };
@@ -1477,12 +1570,20 @@ function collectLog(ses) {
   }) }));
   return { blocks, any };
 }
-function saveDraftNow() {
+function saveDraftNow(touched) {
   const c = S.cur; if (!c || c.type !== 'sport') return;
   clearTimeout(draftT);
+  if (touched) c.touched = true;
+  const prev = LS.get('bj-draft-' + c.id) || {};
   const lg = collectLog(c.ses);
+  const wasActive = !!prev.touched;
+  const isTouched = !!(touched || c.touched || prev.touched);
   // на сохранение драфта: пустые дропы оставляем, чтобы строка не пропала
-  LS.set('bj-draft-' + c.id, { blocks: lg.blocks });
+  LS.set('bj-draft-' + c.id, { blocks: lg.blocks, touched: isTouched });
+  if (isTouched) {
+    if (!wasActive) delete S.sportTucked[c.id];
+    S.dirty.add('plan');
+  }
 }
 function markSetTime(k) {
   const c = S.cur; if (!c || c.type !== 'sport') return;
@@ -1530,8 +1631,9 @@ function stepSet(k, f, d) {
     v = Math.max(0, Math.round((v + d * st) * 100) / 100);
   }
   el.value = String(v);
+  if (S.cur && S.cur.type === 'sport') S.cur.touched = true;
   markSetTime(k);
-  clearTimeout(draftT); draftT = setTimeout(saveDraftNow, 300);
+  clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 250);
   wkProgress();
 }
 
@@ -2960,25 +3062,336 @@ function renderPlan() {
     rest += dayHtml(d, k);
   }
   const end = addDays(t, HORIZON);
-  // главное — дела на сегодня; над ними неделя в одну строку (нажал — открылся календарь)
-  st.innerHTML += weekStripHtml(study, sport) + todayCardHtml(t, study, sport, true);
+  if (!S.planDate) S.planDate = t;
+  // сверху — свайп-лента дат + отдельная кнопка календаря справа; ниже — карточки дня (На работе / Дома / Тренировка)
+  st.innerHTML += dateStripHtml(study, sport) + `<div id="plan-stage">${dayStageHtml(S.planDate, study, sport)}</div>`;
   dy.innerHTML = banners + `<div class="pd-list">${next}</div>`
-    + `<div class="sec-row plan-acts"><span class="acts">${shopBtnHtml()}<button type="button" class="btn sm" data-action="ev-new">+ Событие</button></span></div>`
+    + `<div class="sec-row plan-acts"><span class="acts">${shopBtnHtml()}<button type="button" class="btn sm" data-action="ev-new" data-date="${S.planDate}">+ Событие</button></span></div>`
     + `<details class="fold days-more" data-k="plan-more"${openAttr('plan-more')}><summary><span>Дальше</span><span class="sec-note">${dm(addDays(t, 6))} – ${dm(end)}</span></summary>${rest}</details>`
     + `<details class="fold" data-k="plan-q"${openAttr('plan-q')}><summary><span>Цели квартала</span></summary>${quarterHtml()}</details>`;
+  wireDateStrip(!S.stripInit);
+  S.stripInit = true;
+  wirePlanDeck();
 }
 
-
-/* ---------- главный экран: короткие показатели в ряд + неделя + дела на день крупно ---------- */
-function weekStripHtml(study, sport) {
-  const t = today(), mon = mondayOf(t);
+/* ---------- главный экран: свайп-календарь, карточки На работе / Дома / Тренировка и слайды ---------- */
+function dateStripHtml(study, sport) {
+  const t = today(), sel = S.planDate || t;
+  let start = addDays(mondayOf(t), -14), end = addDays(mondayOf(t), 34);
+  if (sel < start) start = addDays(mondayOf(sel), -7);
+  if (sel > end) end = addDays(mondayOf(sel), 13);
   let cells = '';
-  for (let k = 0; k < 7; k++) {
-    const d = addDays(mon, k);
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const dt = pd(d), num = dt.getDate();
+    const isMon1 = num === 1 || d === start;
     const marks = sportMark(d, sport) + studyMark(d, study) + evMarks(d);
-    cells += `<span class="wk-c${d === t ? ' today' : ''}${d < t ? ' past' : ''}${holiday(d) ? ' hol' : ''}${restDay(d) ? ' rest' : ''}"><span class="wk-dw">${DOW_S[dow(d)]}</span><span class="wk-n">${pd(d).getDate()}${dutyOn(d) ? '<i class="cal-duty">Н</i>' : ''}</span><span class="marks">${marks}</span></span>`;
+    const cls = ['wk-c'];
+    if (d === t) cls.push('today');
+    if (d === sel) cls.push('sel');
+    if (d < t) cls.push('past');
+    if (holiday(d)) cls.push('hol');
+    if (restDay(d)) cls.push('rest');
+    if (isMon1) cls.push('has-mon');
+    cells += `<button type="button" class="${cls.join(' ')}" data-action="plan-day" data-date="${d}" aria-selected="${d === sel}" aria-label="${esc(longDate(d))}">${isMon1 ? `<span class="wk-mon">${MON_S[dt.getMonth()]}</span>` : ''}${dutyOn(d) ? '<i class="cal-duty">Н</i>' : ''}<span class="wk-dw">${DOW_S[dow(d)]}</span><span class="wk-n">${num}</span><span class="marks">${marks}</span></button>`;
   }
-  return `<button type="button" class="wk-strip" data-action="cal-open" aria-label="Неделя — открыть календарь">${cells}</button>`;
+  return `<div class="wk-bar"><div class="wk-strip-shell"><div class="wk-strip-scroll" id="wk-strip" role="listbox" aria-label="Выбор дня свайпом">${cells}</div></div><button type="button" class="wk-cal-btn" data-action="cal-open" aria-label="Открыть календарь на месяц" title="Календарь на месяц">${ico('cal')}</button></div>`;
+}
+function wireDateStrip(centerOnSel) {
+  const el = document.getElementById('wk-strip'); if (!el) return;
+  if (S.stripScroll != null && !centerOnSel) el.scrollLeft = S.stripScroll;
+  else {
+    const cur = el.querySelector('.wk-c.sel') || el.querySelector('.wk-c.today');
+    if (cur) {
+      const target = cur.offsetLeft - (el.clientWidth - cur.offsetWidth) / 2;
+      el.scrollLeft = Math.max(0, target);
+      S.stripScroll = el.scrollLeft;
+    }
+  }
+  if (el.dataset.wired) return;
+  el.dataset.wired = '1';
+  el.addEventListener('scroll', () => { S.stripScroll = el.scrollLeft; }, { passive: true });
+  // плавный свайп мышью на ПК (на телефоне работает нативная инерция touch scroll)
+  let down = false, x0 = 0, s0 = 0, moved = false;
+  el.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    down = true; moved = false; x0 = e.clientX; s0 = el.scrollLeft;
+    el.classList.add('grabbing');
+  });
+  window.addEventListener('mousemove', e => {
+    if (!down) return;
+    const dx = e.clientX - x0;
+    if (Math.abs(dx) > 5) moved = true;
+    el.scrollLeft = s0 - dx;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!down) return;
+    down = false; el.classList.remove('grabbing');
+    if (moved) S.stripSwipedAt = Date.now();
+  });
+}
+function selectPlanDate(d) {
+  if (!d) return;
+  if (S.stripSwipedAt && Date.now() - S.stripSwipedAt < 250) return;
+  const prev = S.planDate || today();
+  S.planDir = d > prev ? 1 : d < prev ? -1 : 0;
+  S.planDate = d;
+  const strip = document.getElementById('wk-strip');
+  const pill = strip && strip.querySelector(`.wk-c[data-date="${CSS.escape(d)}"]`);
+  if (strip && pill) {
+    strip.querySelectorAll('.wk-c.sel').forEach(x => { x.classList.remove('sel'); x.setAttribute('aria-selected', 'false'); });
+    pill.classList.add('sel'); pill.setAttribute('aria-selected', 'true');
+    const left = pill.offsetLeft, right = left + pill.offsetWidth;
+    if (left < strip.scrollLeft + 18 || right > strip.scrollLeft + strip.clientWidth - 18) {
+      strip.scrollTo({ left: Math.max(0, left - (strip.clientWidth - pill.offsetWidth) / 2), behavior: 'smooth' });
+    }
+    const stage = document.getElementById('plan-stage');
+    if (stage && isReady()) {
+      const study = S.studyCache || buildStudy();
+      const sport = S.sportList && S.sportList.length ? S.sportList : buildSport();
+      stage.innerHTML = dayStageHtml(d, study, sport);
+      stage.classList.remove('stage-anim-r', 'stage-anim-l');
+      void stage.offsetWidth;
+      if (S.planDir) stage.classList.add(S.planDir > 0 ? 'stage-anim-r' : 'stage-anim-l');
+      wirePlanDeck();
+      const addEvBtn = document.querySelector('.plan-acts [data-action="ev-new"]');
+      if (addEvBtn) addEvBtn.dataset.date = d;
+      return;
+    }
+  }
+  S.stripInit = false;
+  renderPlan();
+}
+// Классификация задач: явное поле place ('work' | 'home') или автоматическое определение по смыслу
+const WORK_PLACE_RE = /(?:^|[\s,(«"'—–-])(на\s+работ[еу]|с\s+работ[ы]|рабоч(?:ий|ая|ем|ее|их|его)|служб[еуаы]|служебн|начальник|руководител|коллег|совещан|план[её]рк|рапорт|приказ|наряд|в\s+обед|кабинет|офис|распечата|принтер|документ|подпис|бухгалтер|казначейств|пропуск|дежурств|инструктаж|зач[её]т)/i;
+const HOME_PLACE_RE = /(?:^|[\s,(«"'—–-])(дома|домой|вечером|перед\s+сном|квартир|посуд|готовк|уборк|глажк|стирк|постельн|цветок|полить|фильтр|сч[её]тчик|сериал|фильм|посмотреть|разобрать|обсидиан|журнал|ноутбук|компьютер|резерв|бэкап|бекап)/i;
+function taskPlace(item) {
+  if (!item) return 'home';
+  if (item.k === 'sport') return 'sport';
+  if (item.k === 'study') return 'home';
+  const ev = item.ev;
+  if (ev && (ev.place === 'work' || ev.place === 'home')) return ev.place;
+  if (ev && isBossEv(ev)) return 'work';
+  const txt = ((ev && ev.title) || item.title || '') + ' ' + ((ev && ev.note) || '');
+  if (WORK_PLACE_RE.test(txt)) return 'work';
+  if (HOME_PLACE_RE.test(txt)) return 'home';
+  return 'home';
+}
+function taskItemHtml(x, keyPrefix) {
+  const id = keyPrefix + '-' + x.key, open = S.open.has(id);
+  const chk = x.done ? `<button type="button" class="td-c on" ${x.chk || x.open} aria-label="Снять отметку: ${esc(x.title)}">✓</button>`
+    : x.skipped ? '<span class="td-c x">–</span>'
+    : x.chk ? `<button type="button" class="td-c" ${x.chk} aria-label="Отметить: ${esc(x.title)}"></button>`
+    : `<button type="button" class="td-c" ${x.open} aria-label="${esc(x.title)}"></button>`;
+  return `<div class="td-i k-${x.k}${x.done ? ' done' : ''}${x.skipped ? ' skipped' : ''}${open ? ' open' : ''}" data-sort-item data-ok="${esc(x.ok)}"${x.ev ? ` data-ev-id="${esc(x.ev.id)}"` : ''}><button type="button" class="td-m" data-action="td-x" data-k="${esc(id)}" aria-expanded="${open}"><span class="td-t">${esc(x.title)}</span>${x.sub ? `<span class="td-s">${esc(x.sub)}</span>` : ''}</button>${chk}
+    <div class="td-more"${open ? '' : ' hidden'}>${x.more || ''}<button type="button" class="btn sm${x.k === 'sport' ? ' sport' : x.k === 'study' ? ' study' : ''}" ${x.open}>${esc(x.openLabel || 'Открыть')}</button></div></div>`;
+}
+function placeCardHtml(place, d, items, stIdx, compactEmpty, keyPrefix) {
+  const isWork = place === 'work';
+  const title = isWork ? 'На работе' : 'Дома';
+  const icon = isWork ? 'briefcase' : 'home';
+  const done = items.filter(x => x.done).length, tot = items.length;
+  const pct = tot ? Math.round(done / tot * 100) : 0;
+  const complete = tot > 0 && done >= tot;
+  const empty = tot === 0 && compactEmpty;
+  const rows = items.map(x => taskItemHtml(x, keyPrefix)).join('');
+  return `<section class="dc-card dc-${place}${empty ? ' is-empty' : ''}${complete ? ' is-complete' : ''}" data-place-card="${place}" style="--st:${stIdx}">
+    <div class="dc-h"><span class="dc-ic">${ico(icon)}</span><span class="dc-ht"><b>${title}</b><small>${tot ? `${done} из ${tot} сделано` : 'пусто · можно перетащить задачу'}</small></span>${tot ? `<span class="dc-cnt">${done}/${tot}</span>` : `<button type="button" class="dc-empty-add" data-action="dc-empty-plus" aria-label="Добавить задачу: ${title}">+</button>`}</div>
+    ${tot ? `<div class="dc-bar"><i style="width:${pct}%"></i></div>` : ''}
+    <div class="dc-list td-list" data-sort="td" data-date="${d}" data-place="${place}">${rows}</div>
+    <form class="td-add" data-date="${d}" data-place="${place}" autocomplete="off"><input class="td-add-in" placeholder="+ ${isWork ? 'на работе' : 'дома'}" enterkeyhint="done" autocapitalize="sentences" aria-label="Добавить задачу (${title})"></form>
+  </section>`;
+}
+function sportCardHtml(i, stIdx, isSlides) {
+  let ses = null, names = [];
+  try {
+    ses = sessionFor(i);
+    (ses.blocks || []).forEach(b => (b.ex || []).forEach(x => { if (!/^бассейн$/i.test(x.name)) names.push(x.name); }));
+  } catch (_) {}
+  const active = workoutHasAnyValue(i);
+  const prog = ses ? workoutProgressStats(i, ses) : { done: 0, total: 0, pct: 0 };
+  const isDone = i.state === 'done' || i.state === 'other';
+  const isSkip = i.state === 'skipped';
+  const tucked = active && !isSlides && !!S.sportTucked[i.id];
+  if (tucked) {
+    return `<button type="button" class="dc-sport-pill" data-action="sp-tuck-toggle" data-id="${esc(i.id)}"><span class="live-dot" aria-hidden="true"></span><b>${esc(sportShort(i))}</b><span>${prog.done}/${prog.total} · Развернуть</span></button>`;
+  }
+  const badge = active ? `<span class="dc-live"><span class="live-dot" aria-hidden="true"></span>Идёт · ${prog.done}/${prog.total}</span>`
+    : isDone ? `<span class="dc-cnt">Готово ✓</span>`
+    : isSkip ? `<span class="dc-cnt">Пропуск</span>`
+    : prog.total ? `<span class="dc-cnt">${prog.total} подх.</span>` : '';
+  const chips = names.length ? `<div class="dc-sport-ex">${names.slice(0, 4).map(n => `<span class="dc-sport-chip">${esc(n)}</span>`).join('')}${names.length > 4 ? `<span class="dc-sport-chip">+${names.length - 4}</span>` : ''}</div>` : '';
+  const btnText = active ? 'Продолжить тренировку' : isDone ? 'Открыть результаты' : 'Начать тренировку';
+  return `<section class="dc-card dc-sport${active ? ' is-active' : ''}${isDone ? ' is-complete' : ''}" data-sport-card="${esc(i.id)}" style="--st:${stIdx}">
+    <div class="dc-h"><span class="dc-ic">${ico('dumb')}</span><span class="dc-ht"><b>${esc(sportShort(i))}</b><small>${esc(i.state === 'other' ? (i.note || 'сделал другое') : (i.sub || (ses && ses.title) || ''))}</small></span>${badge}</div>
+    ${(active || isDone) && prog.total ? `<div class="dc-bar"><i style="width:${isDone ? 100 : prog.pct}%"></i></div>` : ''}
+    ${chips}
+    <div class="dc-sport-foot"><button type="button" class="btn sport dc-sport-go" data-action="sport" data-id="${esc(i.id)}">${btnText}</button>${!i.state ? `<button type="button" class="btn sm" data-action="sp-done" data-id="${esc(i.id)}" aria-label="Отметить тренировку сделанной">✓</button>` : ''}</div>
+    ${active && !isSlides ? '<div class="dc-sport-hint">← смахни карточку к задачам →</div>' : ''}
+  </section>`;
+}
+function dayStageHtml(d, study, sport) {
+  const t = today();
+  const items = todayItems(d, study, sport);
+  const sports = sport.filter(i => i.eff === d);
+  const nonSport = items.filter(x => x.k !== 'sport');
+  const workItems = nonSport.filter(x => taskPlace(x) === 'work');
+  const homeItems = nonSport.filter(x => taskPlace(x) !== 'work');
+  const activeSports = sports.filter(i => workoutHasAnyValue(i));
+  const otherSports = sports.filter(i => !workoutHasAnyValue(i));
+  const hasSport = sports.length > 0;
+  const view = hasSport && S.planView === 'slides' ? 'slides' : 'cards';
+  const extra = scheduleRows(d).concat(regularRows(d), plannedRows(d), dateRows(d), graceRows(d));
+  const keyPrefix = 'td-' + d;
+  const viewToggle = hasSport ? `<div class="dc-view-seg" role="group" aria-label="Вид карточек"><button type="button" class="dc-view-btn" data-action="plan-view" data-view="cards" aria-pressed="${view === 'cards'}" title="Карточки">${ico('layers')}</button><button type="button" class="dc-view-btn" data-action="plan-view" data-view="slides" aria-pressed="${view === 'slides'}" title="Слайды">${ico('slides')}</button></div>` : '';
+  const head = `<div class="day-bar"><div class="day-title"><div class="day-title-row"><b>${esc(dayName(d))}</b>${d !== t ? '<button type="button" class="day-back-btn" data-action="plan-today">← Сегодня</button>' : ''}</div><small>${esc(longDate(d))}${restDay(d) ? ' · чистый день' : ''}</small></div>${viewToggle}<button type="button" class="more" data-action="day" data-date="${d}" aria-label="День ${short(d)}">${DOTS}</button></div>`;
+  const tasksGroup = (st0) => placeCardHtml('work', d, workItems, st0, true, keyPrefix) + placeCardHtml('home', d, homeItems, st0 + 1, false, keyPrefix);
+  let body = '';
+  if (view === 'slides') {
+    const sportFirst = activeSports.length > 0;
+    const sportSlide = `<div class="dc-slide" data-slide="sport">${sports.map((i, k) => sportCardHtml(i, k, true)).join('')}</div>`;
+    const tasksSlide = `<div class="dc-slide" data-slide="tasks">${tasksGroup(0)}</div>`;
+    const slides = sportFirst ? [
+      { id: 'sport', label: 'Тренировка' + (activeSports.length ? ' · идёт' : ''), html: sportSlide },
+      { id: 'tasks', label: `Задачи (${nonSport.filter(x => !x.done).length})`, html: tasksSlide }
+    ] : [
+      { id: 'tasks', label: `Задачи (${nonSport.filter(x => !x.done).length})`, html: tasksSlide },
+      { id: 'sport', label: 'Тренировка', html: sportSlide }
+    ];
+    body = `<div class="dc-slides-wrap"><div class="dc-dots" id="dc-dots">${slides.map((sl, idx) => `<button type="button" class="dc-dot${idx === 0 ? ' on' : ''}" data-action="dc-slide-go" data-idx="${idx}">${esc(sl.label)}</button>`).join('')}</div><div class="dc-slides-track" id="dc-slides-track">${slides.map(sl => sl.html).join('')}</div></div>`;
+  } else {
+    let stIdx = 0;
+    const topSp = activeSports.map(i => sportCardHtml(i, stIdx++, false)).join('');
+    const tasksHtml = tasksGroup(stIdx); stIdx += 2;
+    const botSp = otherSports.map(i => sportCardHtml(i, stIdx++, false)).join('');
+    body = `<div class="dc-deck" data-deck-date="${d}">${topSp}${tasksHtml}${botSp}</div>`;
+  }
+  return head + body + (extra.length ? `<div class="stack td-extra" style="margin-bottom:14px">${extra.join('')}</div>` : '');
+}
+function wirePlanDeck() {
+  // 1. В режиме «Слайды»: подсветка активной точки и мягкий объём боковой карточки при свайпе
+  const track = document.getElementById('dc-slides-track');
+  if (track && !track.dataset.wired) {
+    track.dataset.wired = '1';
+    const updateSlides = () => {
+      const slides = Array.from(track.querySelectorAll('.dc-slide'));
+      const dots = Array.from(document.querySelectorAll('#dc-dots .dc-dot'));
+      const mid = track.scrollLeft + track.clientWidth / 2;
+      let best = 0, bestD = Infinity;
+      slides.forEach((sl, idx) => {
+        const c = sl.offsetLeft + sl.offsetWidth / 2, dist = Math.abs(c - mid);
+        if (dist < bestD) { bestD = dist; best = idx; }
+      });
+      slides.forEach((sl, idx) => sl.classList.toggle('is-side', idx !== best));
+      dots.forEach((dt, idx) => dt.classList.toggle('on', idx === best));
+    };
+    updateSlides();
+    track.addEventListener('scroll', updateSlides, { passive: true });
+  }
+  // 2. В режиме «Стопка»: горизонтальный свайп активной карточки тренировки — смахнуть к задачам с резиновой физикой
+  document.querySelectorAll('.dc-card.dc-sport.is-active[data-sport-card]').forEach(card => {
+    if (card.dataset.swipeWired) return;
+    card.dataset.swipeWired = '1';
+    let x0 = 0, y0 = 0, dx = 0, mode = null;
+    card.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1 || e.target.closest('button, a, input')) return;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; mode = null;
+    }, { passive: true });
+    card.addEventListener('touchmove', e => {
+      if (mode === 'v' || !x0) return;
+      const t = e.touches[0], ddx = t.clientX - x0, ddy = t.clientY - y0;
+      if (!mode) {
+        if (Math.abs(ddx) < 8 && Math.abs(ddy) < 8) return;
+        if (Math.abs(ddx) > Math.abs(ddy) * 1.25) mode = 'h'; else { mode = 'v'; return; }
+      }
+      dx = ddx;
+      card.style.transition = 'none';
+      card.style.transform = `translate3d(${dx}px,0,0) rotate(${(dx * 0.025).toFixed(2)}deg)`;
+      card.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 300));
+      e.preventDefault();
+    }, { passive: false });
+    const done = () => {
+      if (mode !== 'h') { mode = null; x0 = 0; return; }
+      const id = card.dataset.sportCard;
+      card.style.transition = 'transform .24s var(--ease-out), opacity .2s var(--ease-out)';
+      if (Math.abs(dx) > 78) {
+        const dir = dx < 0 ? -1 : 1;
+        card.style.transform = `translate3d(${dir * 120}%,0,0) rotate(${dir * 6}deg)`;
+        card.style.opacity = '0';
+        setTimeout(() => { S.sportTucked[id] = true; refreshPlanStage(); }, 200);
+      } else {
+        card.style.transform = ''; card.style.opacity = '';
+      }
+      mode = null; x0 = 0;
+    };
+    card.addEventListener('touchend', done);
+    card.addEventListener('touchcancel', done);
+  });
+}
+function refreshPlanStage() {
+  const stage = document.getElementById('plan-stage');
+  if (!stage || !isReady()) return;
+  const study = S.studyCache || buildStudy();
+  const sport = S.sportList && S.sportList.length ? S.sportList : buildSport();
+  stage.innerHTML = dayStageHtml(S.planDate || today(), study, sport);
+  wirePlanDeck();
+}
+function dayTasksInSheetHtml(d) {
+  const study = S.studyCache || buildStudy();
+  const sport = S.sportList && S.sportList.length ? S.sportList : buildSport();
+  const nonSport = todayItems(d, study, sport).filter(x => x.k !== 'sport');
+  const workItems = nonSport.filter(x => taskPlace(x) === 'work');
+  const homeItems = nonSport.filter(x => taskPlace(x) !== 'work');
+  return `<div class="dc-deck" data-deck-date="${d}">${placeCardHtml('work', d, workItems, 0, true, 'sp-td-' + d)}${placeCardHtml('home', d, homeItems, 1, false, 'sp-td-' + d)}</div>`;
+}
+function wireSportSheetSwipe() {
+  const vp = document.getElementById('sp-sw-vp'), track = document.getElementById('sp-sw-track');
+  if (!vp || !track || vp.dataset.wired) return;
+  vp.dataset.wired = '1';
+  let x0 = 0, y0 = 0, dx = 0, mode = null;
+  vp.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || DRAG.lift) return;
+    if (e.target.closest('input, textarea, select, .sp-type, .cx-row, .ex-cats')) { mode = 'skip'; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; mode = null;
+  }, { passive: true });
+  vp.addEventListener('touchmove', e => {
+    if (mode === 'skip' || mode === 'v' || DRAG.lift) return;
+    const t = e.touches[0], ddx = t.clientX - x0, ddy = t.clientY - y0;
+    if (!mode) {
+      if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
+      if (Math.abs(ddx) > Math.abs(ddy) * 1.45) { mode = 'h'; track.classList.add('swiping'); }
+      else { mode = 'v'; return; }
+    }
+    const isTasks = track.classList.contains('show-tasks');
+    const w = vp.clientWidth + 24;
+    // резиновый отскок на краях
+    let eff = ddx;
+    if ((!isTasks && ddx > 0) || (isTasks && ddx < 0)) eff = ddx * 0.24;
+    dx = ddx;
+    const base = isTasks ? -w : 0;
+    track.style.transform = `translate3d(${base + eff}px,0,0)`;
+    e.preventDefault();
+  }, { passive: false });
+  const end = () => {
+    if (mode !== 'h') { mode = null; return; }
+    track.classList.remove('swiping');
+    track.style.transform = '';
+    const isTasks = track.classList.contains('show-tasks');
+    if (!isTasks && dx < -60) setSportSheetPane('tasks');
+    else if (isTasks && dx > 60) setSportSheetPane('wk');
+    mode = null;
+  };
+  vp.addEventListener('touchend', end);
+  vp.addEventListener('touchcancel', end);
+}
+function setSportSheetPane(pane) {
+  const track = document.getElementById('sp-sw-track'); if (!track) return;
+  const showTasks = pane === 'tasks';
+  track.classList.toggle('show-tasks', showTasks);
+  document.querySelectorAll('[data-action="sp-pane"]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.pane === pane)));
+  if (showTasks && S.cur && S.cur.type === 'sport') {
+    const i = findInst(S.cur.id), box = document.getElementById('sp-tasks-box');
+    if (i && box) box.innerHTML = dayTasksInSheetHtml(i.eff);
+  }
 }
 function statsRowHtml(sport) {
   const t = today(), s = (S.sleep.days || {})[t], m = sleepMin(s);
@@ -3000,7 +3413,7 @@ function todayItems(d, study, sport) {
     open: `data-action="study" data-date="${e.date}" data-key="${esc(e.L.key)}" data-part="${e.part}"`, openLabel: 'Открыть урок', more: e.L.doc ? lessonMore(e.L.doc) : '' }));
   sport.filter(i => i.eff === d).forEach(i => out.push({ k: 'sport', ok: 'sp-' + i.id, key: 'sp-' + i.id, title: sportShort(i), sub: i.state === 'other' ? (i.note || 'сделал другое') : i.sub, done: i.state === 'done' || i.state === 'other', skipped: i.state === 'skipped',
     open: `data-action="sport" data-id="${esc(i.id)}"`, openLabel: 'Открыть тренировку', chk: i.state ? '' : `data-action="sp-done" data-id="${esc(i.id)}"`, more: sportMore(i) }));
-  eventsOn(d).forEach(o => { const upd = isUpdEv(o.ev), od = o.date; out.push({ k: upd ? 'ev k-upd' : isBossEv(o.ev) ? 'ev k-boss' : 'ev', ok: 'ev-' + o.ev.id, key: 'ev-' + o.ev.id, title: evTitle(o.ev), sub: [o.carried ? '↪ перенесено с ' + short(od) : '', o.carried ? '' : o.ev.time || '', repeatLabel(o.ev.repeat) ? '↻ ' + repeatLabel(o.ev.repeat) : ''].filter(Boolean).join(' · '), done: o.done,
+  eventsOn(d).forEach(o => { const upd = isUpdEv(o.ev), od = o.date; out.push({ k: upd ? 'ev k-upd' : isBossEv(o.ev) ? 'ev k-boss' : 'ev', ev: o.ev, ok: 'ev-' + o.ev.id, key: 'ev-' + o.ev.id, title: evTitle(o.ev), sub: [o.carried ? '↪ перенесено с ' + short(od) : '', o.carried ? '' : o.ev.time || '', repeatLabel(o.ev.repeat) ? '↻ ' + repeatLabel(o.ev.repeat) : ''].filter(Boolean).join(' · '), done: o.done,
     open: upd ? 'data-action="upd-open"' : `data-action="event" data-id="${esc(o.ev.id)}" data-date="${od}"`, openLabel: upd ? 'Открыть УПД' : 'Изменить', chk: `data-action="td-ev" data-id="${esc(o.ev.id)}" data-date="${od}"` }); });
   out.forEach((x, n) => { x.n = n; });
   // свой порядок дня (перетащил удержанием): идёт как день, сделанное остаётся на месте; новое — в конец
@@ -3072,20 +3485,44 @@ function todayCardHtml(d, study, sport, big) {
   const add = big ? `<form class="td-add" data-date="${d}" autocomplete="off"><input class="td-add-in" placeholder="+ дело на сегодня" enterkeyhint="done" autocapitalize="sentences" aria-label="Новое дело на сегодня"></form>` : '';
   return `<section class="td${big ? ' big' : ''}">${head}${bar}<div class="td-list" data-sort="td" data-date="${d}">${list}</div>${empty}${add}${extra.length ? `<div class="stack td-extra">${extra.join('')}</div>` : ''}</section>`;
 }
-async function tdEventToggle(id, d) {
+async function tdEventToggle(id, d, btn) {
   const e = S.events.find(x => x.id === id); if (!e) return;
   const was = Array.isArray(e.done) && e.done.includes(d);
+  if (btn) {
+    btn.classList.toggle('on', !was);
+    btn.textContent = was ? '' : '✓';
+    btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+    const row = btn.closest('.td-i'); if (row) row.classList.toggle('done', !was);
+  }
   await writeEvents(list => { const x = list.find(y => y.id === id); if (!x) return; const set = new Set(x.done || []); if (set.has(d)) set.delete(d); else set.add(d); x.done = Array.from(set).sort(); if (!x.done.length) delete x.done; }, `Дела: «${e.title}» ${d} — ${was ? 'снята отметка' : 'сделано'}`);
+  const box = document.getElementById('sp-tasks-box');
+  if (box && S.cur && S.cur.type === 'sport') { const i = findInst(S.cur.id); if (i) box.innerHTML = dayTasksInSheetHtml(i.eff); }
 }
-async function tdAdd(d, title) {
+async function tdAdd(d, title, place) {
   title = String(title || '').trim(); if (!title) return;
-  const ok = await writeEvents(list => { list.push({ id: rid(), date: d, title }); }, `Дела на ${d}: ${title.slice(0, 50)}`);
-  if (ok) toast('Добавил: ' + title);
+  const rec = { id: rid(), date: d, title };
+  if (place === 'work' || place === 'home') rec.place = place;
+  const ok = await writeEvents(list => { list.push(rec); }, `Дела на ${d}: ${title.slice(0, 50)}`);
+  if (ok) {
+    toast('Добавил: ' + title);
+    const box = document.getElementById('sp-tasks-box');
+    if (box && S.cur && S.cur.type === 'sport') { const i = findInst(S.cur.id); if (i) box.innerHTML = dayTasksInSheetHtml(i.eff); }
+  }
+}
+async function moveTaskPlace(evId, d, newPlace, orderedKeys) {
+  const e = S.events.find(x => x.id === evId);
+  if (e) e.place = newPlace;
+  const label = newPlace === 'work' ? 'На работе' : 'Дома';
+  toast('Перенёс в «' + label + '»');
+  if (Array.isArray(orderedKeys) && orderedKeys.length) saveDayOrder(d, orderedKeys);
+  if (evId && e) {
+    await writeEvents(list => { const x = list.find(y => y.id === evId); if (x) x.place = newPlace; }, `Дела: «${e.title}» → ${label}`);
+  }
+  const box = document.getElementById('sp-tasks-box');
+  if (box && S.cur && S.cur.type === 'sport') { const i = findInst(S.cur.id); if (i) box.innerHTML = dayTasksInSheetHtml(i.eff); }
 }
 
-/* ---------- перестановка удержанием ---------- */
-// Зажал пункт ~0,35 с → он поднимается, тянешь вверх-вниз, отпускаешь — новый порядок.
-// Список — [data-sort], пункты — его прямые дети [data-sort-item]; если у пункта есть [data-sort-handle], тянуть только за него.
+/* ---------- перестановка удержанием (внутри списка + между карточками На работе / Дома) ---------- */
 const DRAG = { st: null, lift: false, tm: 0, until: 0 };
 function dragFind(t) {
   if (!t || !t.closest || t.closest('input, textarea, select, .sb, .td-c, .icon-btn, .btn, a, .swap-form')) return null;
@@ -3097,13 +3534,40 @@ function dragFind(t) {
 function dragDown(t, x, y) {
   dragReset();
   const f = dragFind(t); if (!f) return;
-  DRAG.st = Object.assign(f, { x, y });
-  DRAG.tm = setTimeout(dragLift, 350);
+  DRAG.st = Object.assign(f, { x, y, cx: x, cy: y });
+  DRAG.tm = setTimeout(dragLift, 280);
 }
 function dragLift() {
   const s = DRAG.st; if (!s || !s.item.isConnected) { dragReset(); return; }
   const g0 = s.item.getBoundingClientRect();
   s.sc = s.list.closest('.sheet-panel') || document.scrollingElement || document.documentElement;
+  const deck = s.list.dataset.sort === 'td' && s.list.dataset.place ? s.list.closest('.dc-deck') : null;
+  if (deck && s.item.dataset.evId) {
+    // кросс-карточное перетаскивание между «На работе» и «Дома»
+    s.cross = true;
+    s.deck = deck;
+    s.origPlace = s.list.dataset.place;
+    s.lists = Array.from(deck.querySelectorAll('.dc-list[data-sort="td"][data-place]'));
+    s.grabX = s.cx - g0.left;
+    s.grabY = s.cy - g0.top;
+    s.g0 = g0;
+    const ph = document.createElement('div');
+    ph.className = 'drag-ph';
+    ph.style.height = g0.height + 'px';
+    s.ph = ph;
+    s.item.after(ph);
+    s.item.classList.add('drag-float');
+    s.item.style.left = g0.left + 'px';
+    s.item.style.top = g0.top + 'px';
+    s.item.style.width = g0.width + 'px';
+    s.item.style.transform = 'translate3d(0,0,0) scale(1.035)';
+    deck.classList.add('cross-dragging');
+    document.body.classList.add('is-cross-drag');
+    DRAG.lift = true;
+    try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+    dragCrossMove(s.cx, s.cy);
+    return;
+  }
   s.sc.classList.add('no-anchor');
   s.list.classList.add('sorting');
   dragKeep(s.sc, s.item, g0.top);
@@ -3119,6 +3583,38 @@ function dragLift() {
   try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
   dragMove(s.y);
 }
+function dragCrossMove(x, y) {
+  const s = DRAG.st; if (!s || !s.cross || !DRAG.lift) return;
+  const dx = x - s.cx, dy = y - s.cy;
+  const tx = (x - s.grabX) - s.g0.left, ty = (y - s.grabY) - s.g0.top;
+  const rot = Math.max(-2.5, Math.min(2.5, tx * 0.02));
+  s.item.style.transform = `translate3d(${tx}px,${ty}px,0) scale(1.035) rotate(${rot.toFixed(2)}deg)`;
+  void dx; void dy;
+  // определяем целевую карточку (На работе / Дома)
+  let targetList = s.ph.parentElement;
+  let bestDist = Infinity;
+  s.lists.forEach(lst => {
+    const card = lst.closest('.dc-card');
+    const r = (card || lst).getBoundingClientRect();
+    const hit = y >= r.top - 14 && y <= r.bottom + 14;
+    const dist = hit ? 0 : Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom));
+    if (dist < bestDist) { bestDist = dist; targetList = lst; }
+  });
+  s.lists.forEach(lst => {
+    const card = lst.closest('.dc-card');
+    if (card) card.classList.toggle('drop-hover', lst === targetList);
+  });
+  if (targetList) {
+    const sibs = Array.from(targetList.children).filter(el => el.hasAttribute('data-sort-item') && el !== s.item);
+    let before = null;
+    for (const el of sibs) {
+      const r = el.getBoundingClientRect();
+      if (y < r.top + r.height / 2) { before = el; break; }
+    }
+    if (before) { if (s.ph.nextElementSibling !== before) targetList.insertBefore(s.ph, before); }
+    else if (s.ph.parentElement !== targetList || s.ph.nextElementSibling !== null) targetList.appendChild(s.ph);
+  }
+}
 function dragMove(y) {
   const s = DRAG.st; if (!s || !DRAG.lift) return;
   const me = s.rects[s.from], top = y - s.grab, mid = top + me.h / 2;
@@ -3131,13 +3627,31 @@ function dragMove(y) {
     el.style.transform = sh ? `translateY(${sh}px)` : '';
   });
 }
-// свернул/развернул содержимое списка — прокрутить так, чтобы пункт остался под пальцем
 function dragKeep(sc, el, top0) {
   const d = el.getBoundingClientRect().top - top0;
   if (sc && d) sc.scrollTop += d;
 }
 function dragEnd() {
   const s = DRAG.st, lifted = DRAG.lift;
+  if (lifted && s && s.cross) {
+    DRAG.until = Date.now() + 450;
+    const targetList = s.ph && s.ph.parentElement ? s.ph.parentElement : s.list;
+    const newPlace = targetList.dataset.place || s.origPlace;
+    const date = targetList.dataset.date || s.list.dataset.date;
+    const evId = s.item.dataset.evId;
+    if (s.ph && s.ph.parentElement) s.ph.replaceWith(s.item);
+    s.item.classList.remove('drag-float');
+    s.item.style.left = s.item.style.top = s.item.style.width = s.item.style.transform = '';
+    if (s.deck) s.deck.classList.remove('cross-dragging');
+    s.lists.forEach(lst => { const c = lst.closest('.dc-card'); if (c) c.classList.remove('drop-hover'); });
+    document.body.classList.remove('is-cross-drag');
+    const allKeys = s.lists.flatMap(lst => Array.from(lst.children).filter(el => el.hasAttribute('data-sort-item')).map(el => el.dataset.ok));
+    const placeChanged = newPlace !== s.origPlace;
+    DRAG.st = null; DRAG.lift = false;
+    if (placeChanged && evId) moveTaskPlace(evId, date, newPlace, allKeys);
+    else saveDayOrder(date, allKeys);
+    return;
+  }
   if (lifted && s) {
     DRAG.until = Date.now() + 450;
     const items = s.items.slice(); const [m] = items.splice(s.from, 1); items.splice(s.to, 0, m);
@@ -3156,7 +3670,20 @@ function dragEnd() {
 function dragReset() {
   clearTimeout(DRAG.tm);
   const s = DRAG.st;
-  if (s) { (s.items || []).forEach(el => { el.style.transform = ''; el.classList.remove('lifted'); }); s.list.classList.remove('sorting'); if (s.sc && !DRAG.lift) s.sc.classList.remove('no-anchor'); }
+  if (s) {
+    if (s.cross) {
+      if (s.ph && s.ph.parentElement) s.ph.replaceWith(s.item);
+      s.item.classList.remove('drag-float');
+      s.item.style.left = s.item.style.top = s.item.style.width = s.item.style.transform = '';
+      if (s.deck) s.deck.classList.remove('cross-dragging');
+      (s.lists || []).forEach(lst => { const c = lst.closest('.dc-card'); if (c) c.classList.remove('drop-hover'); });
+      document.body.classList.remove('is-cross-drag');
+    } else {
+      (s.items || []).forEach(el => { el.style.transform = ''; el.classList.remove('lifted'); });
+      s.list.classList.remove('sorting');
+      if (s.sc && !DRAG.lift) s.sc.classList.remove('no-anchor');
+    }
+  }
   DRAG.st = null; DRAG.lift = false;
 }
 function dragDone(list, items) {
@@ -3166,7 +3693,7 @@ function dragDone(list, items) {
   else if (kind === 'cx') cxReorder(Number(list.dataset.bi), items);
   else if (kind === 'wk') {
     const c = S.cur; if (!c || c.type !== 'sport') return;
-    clearTimeout(draftT); const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + c.id, { blocks: lg.blocks });
+    clearTimeout(draftT); const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + c.id, { blocks: lg.blocks, touched: true });
     LS.set('bj-wkord-' + c.id, items.map(el => Number(el.dataset.bi)));
     rerenderWk();
   }
@@ -3175,16 +3702,20 @@ document.addEventListener('touchstart', e => { if (e.touches.length !== 1) { dra
 document.addEventListener('touchmove', e => {
   const s = DRAG.st; if (!s) return;
   const t = e.touches[0];
+  s.cx = t.clientX; s.cy = t.clientY;
   if (!DRAG.lift) { if (Math.abs(t.clientY - s.y) > 10 || Math.abs(t.clientX - s.x) > 10) dragReset(); return; }
-  e.preventDefault(); dragMove(t.clientY);
+  e.preventDefault();
+  if (s.cross) dragCrossMove(t.clientX, t.clientY); else dragMove(t.clientY);
 }, { passive: false });
 document.addEventListener('touchend', dragEnd);
 document.addEventListener('touchcancel', dragReset);
 document.addEventListener('mousedown', e => { if (e.button === 0 && !e.sourceCapabilities?.firesTouchEvents) dragDown(e.target, e.clientX, e.clientY); });
 document.addEventListener('mousemove', e => {
   const s = DRAG.st; if (!s) return;
+  s.cx = e.clientX; s.cy = e.clientY;
   if (!DRAG.lift) { if (Math.abs(e.clientY - s.y) > 10 || Math.abs(e.clientX - s.x) > 10) dragReset(); return; }
-  e.preventDefault(); dragMove(e.clientY);
+  e.preventDefault();
+  if (s.cross) dragCrossMove(e.clientX, e.clientY); else dragMove(e.clientY);
 });
 document.addEventListener('mouseup', () => { if (DRAG.st) dragEnd(); });
 document.addEventListener('contextmenu', e => { if (DRAG.st) e.preventDefault(); });
@@ -3861,6 +4392,8 @@ function navBack() {
 // Сохранили на вложенном экране — вернуться на предыдущий (он откроется со свежими данными), а не закрывать всю шторку
 function sheetDone() { if (NAV.stack.length) navBack(); else closeSheet(); }
 function closeSheet() {
+  const wasSport = S.cur && S.cur.type === 'sport';
+  if (wasSport) { try { saveDraftNow(false); } catch (_) {} }
   // закрыли не кнопкой «Назад» телефона — убрать и свою запись из истории, иначе «Назад» сработает вхолостую
   if (!HIST.closing && !$('#sheet').hidden && history.state && history.state.bj === 'sheet') { HIST.mute++; try { history.back(); } catch (_) { HIST.mute--; } }
   sheetLeave();
@@ -3868,6 +4401,7 @@ function closeSheet() {
   S.cur = null; $('#sheet').hidden = true; document.body.classList.remove('locked');
   const p = document.querySelector('.sheet-panel'); if (p && p.style) { p.style.transform = ''; p.classList.remove('drag', 'snap', 'chat-mode'); }
   vvFit();
+  if (wasSport && S.tab === 'plan' && S.dirty.has('plan')) { S.dirty.delete('plan'); refreshPlanStage(); }
 }
 // чат: шторка подстраивается под экранную клавиатуру (iOS сдвигает только видимую область)
 function vvFit() {
@@ -4146,16 +4680,25 @@ async function openSport(id, keepScroll) {
   </div></details>
   ${i.extra ? `<details class="more-box"><summary>Удалить добавленную тренировку</summary><div class="sh-acts" style="margin-top:0"><button type="button" class="btn danger block" data-action="sp-extra-del" data-id="${esc(i.id)}">Удалить</button></div></details>` : ''}
   <p class="note"><button type="button" class="link-btn" data-action="ideas" data-area="sport">+ Идея по спорту для Claude</button></p>`;
-  openSheet(`<div class="sh-eyebrow"><span class="tag sport">Спорт</span></div>
-    <h2 class="sh-title">${esc(ses.title)}</h2>
-    <p class="sh-meta">${esc(cap1(longDate(i.eff)))}${i.eff !== i.orig ? ` · перенесено с ${short(i.orig)}` : ''}${ses.replaced === 'as' ? ` · вместо: ${esc((sessions[i.key] || {}).title || i.key)}` : ''}${ses.replaced === 'custom' ? ` · вместо: ${esc((sessions[i.key] || {}).title || i.key)}` : ''}</p>
-    ${typeRow}
-    ${status}
-    <div id="wk">${workoutForm(i, ses)}</div>
-    ${wkPhotosHtml(i)}
-    ${ses.note ? `<p class="note">${esc(ses.note)}</p>` : ''}
-    ${main}${moveBox}${replaceBox}`, keepScroll);
+  const taskCnt = eventsOn(i.eff).filter(o => !o.done).length;
+  openSheet(`<div class="sp-sw-bar" role="tablist" aria-label="Тренировка или задачи дня"><button type="button" class="sp-sw-btn" role="tab" data-action="sp-pane" data-pane="wk" aria-selected="true">Тренировка</button><button type="button" class="sp-sw-btn" role="tab" data-action="sp-pane" data-pane="tasks" aria-selected="false">Задачи дня${taskCnt ? ` · ${taskCnt}` : ''}</button></div>
+    <div class="sp-sw-vp" id="sp-sw-vp"><div class="sp-sw-track" id="sp-sw-track">
+      <div class="sp-pane">
+        <div class="sh-eyebrow"><span class="tag sport">Спорт</span></div>
+        <h2 class="sh-title">${esc(ses.title)}</h2>
+        <p class="sh-meta">${esc(cap1(longDate(i.eff)))}${i.eff !== i.orig ? ` · перенесено с ${short(i.orig)}` : ''}${ses.replaced === 'as' ? ` · вместо: ${esc((sessions[i.key] || {}).title || i.key)}` : ''}${ses.replaced === 'custom' ? ` · вместо: ${esc((sessions[i.key] || {}).title || i.key)}` : ''}</p>
+        ${typeRow}
+        ${status}
+        <div id="wk">${workoutForm(i, ses)}</div>
+        ${wkPhotosHtml(i)}
+        ${ses.note ? `<p class="note">${esc(ses.note)}</p>` : ''}
+        ${main}${moveBox}${replaceBox}
+      </div>
+      <div class="sp-pane sp-tasks-pane" id="sp-tasks-box">${dayTasksInSheetHtml(i.eff)}</div>
+    </div></div>`, keepScroll);
+  lastWkDone = -1;
   wkProgress();
+  wireSportSheetSwipe();
   hydrateImages($('#sheet-body'));
 }
 async function commitMove(i, res, reason) {
@@ -4201,14 +4744,17 @@ function openEvent(id, date) {
   const occ = id ? (date || ev.date) : null;
   const done = !!(occ && Array.isArray(ev.done) && ev.done.includes(occ));
   const rep = ev.repeat || null;
-  S.cur = { type: 'event', ev, occ };
+  S.cur = { type: 'event', ev, occ, place: ev.place || '' };
   const units = [['', 'не повторять'], ['day', 'дни'], ['week', 'недели'], ['month', 'месяцы'], ['year', 'годы']];
+  const places = [['', 'Авто'], ['work', 'На работе'], ['home', 'Дома']];
   openSheet(`<div class="sh-eyebrow"><span class="tag event${isBossEv(ev) ? ' boss' : ''}">${rep ? 'Напоминание' : 'Событие'}</span></div>
     <h2 class="sh-title">${id ? esc(ev.title) : 'Новое событие или напоминание'}</h2>
     ${id ? `<p class="sh-meta">${esc(cap1(longDate(occ)))}${ev.time ? ', ' + esc(ev.time) : ''}${rep ? ' · ↻ ' + esc(repeatLabel(rep)) : ''}</p>
       <div class="sh-acts"><button type="button" class="btn ${done ? '' : 'primary '}block" data-action="ev-done" data-date="${esc(occ)}">${done ? 'Снять отметку «сделано»' : 'Сделано ✓'}</button>${isUpdEv(ev) ? '<button type="button" class="btn block" data-action="upd-open">Список УПД</button>' : ''}</div>
       <details class="more-box"><summary>Изменить</summary>` : ''}
     <label class="fld" for="ev-title">Что</label><input id="ev-title" value="${esc(ev.title)}" placeholder="Например: смена фильтра, наряд, врач">
+    <span class="fld">Карточка</span>
+    <div class="seg ev-place-seg" role="group" aria-label="Карточка задачи">${places.map(([v, l]) => `<button type="button" data-action="ev-place" data-place="${v}" aria-pressed="${(ev.place || '') === v}">${l}</button>`).join('')}</div>
     <div class="two"><div><label class="fld" for="ev-date">${rep || !id ? 'Дата (первая)' : 'Дата'}</label><input type="date" id="ev-date" value="${esc(ev.date)}"></div><div><label class="fld" for="ev-time">Время</label><input type="time" id="ev-time" value="${esc(ev.time || '')}"></div></div>
     <label class="fld" for="ev-unit">Повторять</label>
     <div class="two"><select id="ev-unit">${units.map(([v, l]) => `<option value="${v}"${(rep ? rep.unit : '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><input id="ev-n" type="number" inputmode="numeric" min="1" max="365" value="${esc(rep ? rep.n || 1 : 1)}" aria-label="Каждые сколько"></div>
@@ -4221,14 +4767,16 @@ async function eventSave() {
   const c = S.cur; if (!c || c.type !== 'event') return;
   const title = $('#ev-title').value.trim(), date = $('#ev-date').value, time = $('#ev-time').value;
   const unit = $('#ev-unit').value, n = Math.max(1, Math.min(365, Number($('#ev-n').value) || 1));
-  if (!title) { toast('Напиши, что за событие'); $('#ev-title').focus(); return; }
+  if (!title) { toast('Напиши, что за событие'); const el = $('#ev-title'); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); el.focus(); } return; }
   if (!date) { toast('Выбери дату'); return; }
-  const id = c.ev.id;
+  const id = c.ev.id, place = c.place || '';
   const ok = await writeEvents(list => {
     const old = list.find(e => e.id === id) || {};
     const rec = { id: id || rid(), date, title };
     if (time) rec.time = time;
+    if (place === 'work' || place === 'home') rec.place = place;
     if (unit) rec.repeat = { unit, n };
+    if (old.note) rec.note = old.note;
     if (Array.isArray(old.done) && old.done.length) rec.done = old.done;
     const k = list.findIndex(e => e.id === id);
     if (id && k >= 0) list[k] = rec; else list.push(rec);
@@ -5535,6 +6083,7 @@ function cxBlockHtml(i, ses, b, bi, n, src) {
   const pv = cxParams(ses, bi, src), once = cxOnce(i).map((o, oi) => ({ o, oi })).filter(z => z.o.bi === bi);
   const sb = (src && src[bi]) || {};
   const oldNote = sb.note || (Array.isArray(sb.ex) ? sb.ex.map(x => x && x.note).filter(Boolean).join('; ') : '');
+  const cxDone = !!(sb.done || String(oldNote || '').trim());
   const item = (name, hint, exId, attrs, cls, extra) => {
     const it = (exId && exById(exId)) || exFind(name);
     return `<div class="cxi ${cls}" data-sort-item ${attrs}${it ? ` data-action="ex-open" data-id="${esc(it.id)}" data-from="sport:${esc(i.id)}"` : ''}><span class="cxi-ph">${it && it.poster ? `<img data-gh="${esc(it.poster)}" alt="">` : ''}</span><span class="cxi-b"><span class="cxi-t">${esc(name)}</span>${hint ? `<span class="cxi-h">${esc(hint)}</span>` : ''}</span>${extra || ''}</div>`;
@@ -5543,17 +6092,26 @@ function cxBlockHtml(i, ses, b, bi, n, src) {
   const perm = (b.ex || []).map((x, ei) => item(x.name, hintOf(x), null, `data-kind="p" data-ei="${ei}"`, 'perm', '')).join('');
   const par = `<div class="cxo-par" data-sort-item data-sort-fixed>${CXP.map(([f, l, u]) => `<div class="cxp"><span class="cxp-l">${l}${u ? ', ' + u : ''}</span><span class="cxp-c stp"><button type="button" class="sb" data-action="cxp" data-bi="${bi}" data-f="${f}" data-d="-1" aria-label="${l}: меньше">−</button><input id="cxp-${bi}-${f}" inputmode="numeric" value="${pv[f] != null ? esc(pv[f]) : ''}" placeholder="—" aria-label="${l}"><button type="button" class="sb" data-action="cxp" data-bi="${bi}" data-f="${f}" data-d="1" aria-label="${l}: больше">+</button></span></div>`).join('')}</div>`;
   const ones = once.map(({ o, oi }) => item(o.name, 'на этот раз', o.ex, `data-kind="o" data-oi="${oi}"`, 'once', `<button type="button" class="icon-btn sm cxi-x" data-action="cx-once-del" data-oi="${oi}" aria-label="Убрать «${esc(o.name)}»">×</button>`)).join('');
-  return `<div class="blk cxo" data-bi="${bi}" data-sort-item><div class="cxo-h" data-sort-handle><b>${esc(b.title || 'Комплекс ' + n)}</b><span class="cxo-n">${(b.ex || []).length}${once.length ? ' + ' + once.length + ' разово' : ''}</span></div>
+  // Комплекс («Грудь в огне» и др.) по умолчанию свёрнут в одну компактную строку — разворачивается по тапу
+  const key = 'wk-' + i.id + '-cx-' + bi;
+  const open = S.open.has(key);
+  const metaParts = [(b.ex || []).length + ' упр'];
+  if (pv.kg != null) metaParts.push(pv.kg + ' кг');
+  if (pv.rounds != null) metaParts.push(pv.rounds + '×' + (pv.reps != null ? pv.reps : ''));
+  const badge = metaParts.join(' · ');
+  return `<details class="blk blk-f cxo${cxDone ? ' full' : ''}" data-bi="${bi}" data-k="${key}" data-sort-item${open ? ' open' : ''}><summary data-sort-handle><span class="bf-t">Круг</span><span class="bf-n">${esc(b.title || 'Комплекс ' + n)}</span><span class="bf-c" data-c="${bi}" data-def="${esc(badge)}">${cxDone ? '✓' : esc(badge)}</span></summary>
+    <label class="chk cxo-chk"><input type="checkbox" id="cxd-${bi}"${sb.done ? ' checked' : ''}> Круг выполнен</label>
     <div class="cxo-list" data-sort="cx" data-bi="${bi}">${perm}${par}${ones}</div>
     <input class="note-in cxo-note" id="cxn-${bi}" value="${esc(oldNote)}" placeholder="Заметка: сколько кругов сделал, что было тяжело" aria-label="Заметка к комплексу">
     <div class="cxo-acts"><button type="button" class="link-btn" data-action="cx-pick" data-bi="${bi}">+ упражнение из базы</button></div>
-    <p class="cxo-tip">В рамке — комплекс. Ниже — только на эту тренировку; перетащи в рамку, чтобы осталось. Порядок — удержанием.</p></div>`;
+    <p class="cxo-tip">В рамке — комплекс. Ниже — только на эту тренировку; перетащи в рамку, чтобы осталось. Порядок — удержанием.</p></details>`;
 }
 // параметры комплекса: черновик тренировки сразу, программа (config) — через 1,5 с после последнего нажатия
 const CXCFG = { key: '', vals: {}, t: 0 };
 function cxParamChanged(bi) {
-  clearTimeout(draftT); draftT = setTimeout(saveDraftNow, 300);
-  const c = S.cur; if (!c || c.type !== 'sport' || !c.ses) return;
+  const c = S.cur; if (c && c.type === 'sport') { c.cxTouched = c.cxTouched || {}; c.cxTouched[bi] = true; }
+  clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 250);
+  if (!c || c.type !== 'sport' || !c.ses) return;
   if (CXCFG.key && CXCFG.key !== c.ses.key) cxCfgFlush();
   CXCFG.key = c.ses.key;
   const v = {}; CXP.forEach(([f]) => { const el = document.getElementById(`cxp-${bi}-${f}`); if (el) v[f] = numOrNull(el.value); });
@@ -5652,7 +6210,30 @@ document.addEventListener('click', async ev => {
   if (a === 'day' && S.swipedAt && Date.now() - S.swipedAt < 400) return;
   switch (a) {
     case 'tab': setTab(b.dataset.tab); break;
-    case 'cal-open': S.calMonth = monthKey(today()); S.dirty.add('cal'); setTab('cal'); break;
+    case 'cal-open': S.calMonth = monthKey(S.planDate || today()); S.dirty.add('cal'); setTab('cal'); break;
+    case 'plan-day': selectPlanDate(d); break;
+    case 'plan-today': selectPlanDate(today()); break;
+    case 'plan-view': { S.planView = b.dataset.view === 'slides' ? 'slides' : 'cards'; LS.set('bj-plan-view', S.planView); refreshPlanStage(); break; }
+    case 'dc-slide-go': {
+      const tr = document.getElementById('dc-slides-track'), idx = Number(b.dataset.idx) || 0;
+      const sl = tr && tr.querySelectorAll('.dc-slide')[idx];
+      if (tr && sl) tr.scrollTo({ left: sl.offsetLeft - 16, behavior: 'smooth' });
+      break;
+    }
+    case 'sp-tuck-toggle': { if (id) { S.sportTucked[id] = !S.sportTucked[id]; refreshPlanStage(); } break; }
+    case 'dc-empty-plus': {
+      const card = b.closest('.dc-card');
+      if (card) { card.classList.toggle('show-add'); const inp = card.querySelector('.td-add-in'); if (card.classList.contains('show-add') && inp) inp.focus(); }
+      break;
+    }
+    case 'sp-pane': setSportSheetPane(b.dataset.pane || 'wk'); break;
+    case 'ev-place': {
+      if (S.cur && S.cur.type === 'event') {
+        S.cur.place = b.dataset.place || '';
+        document.querySelectorAll('[data-action="ev-place"]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      }
+      break;
+    }
     case 'sp-seg': S.spSeg = b.dataset.seg; LS.set('bj-sp-seg', S.spSeg); renderSportTab(); window.scrollTo(0, 0); break;
     case 'cx-add': {
       busy(b, true);
@@ -5677,7 +6258,7 @@ document.addEventListener('click', async ev => {
       if (on) S.open.add(k); else S.open.delete(k);
       break;
     }
-    case 'td-ev': { busy(b, true); await tdEventToggle(id, d); busy(b, false); break; }
+    case 'td-ev': { busy(b, true); await tdEventToggle(id, d, b); busy(b, false); break; }
     case 'ex-cat': S.exCat = b.dataset.cat; document.querySelectorAll('[data-action="ex-cat"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cat === S.exCat))); renderExGrid(); break;
     case 'ex-open': {
       const from = b.dataset.from || '';
@@ -6244,8 +6825,10 @@ function calShift(d) {
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('#sheet').hidden) navBack(); });
 document.addEventListener('submit', ev => {
   if (ev.target && ev.target.classList && ev.target.classList.contains('td-add')) {
-    ev.preventDefault(); const inp = ev.target.querySelector('input'); const v = inp ? inp.value : ''; if (inp) inp.value = '';
-    tdAdd(ev.target.dataset.date, v); return;
+    ev.preventDefault(); const inp = ev.target.querySelector('input'); const v = inp ? inp.value : '';
+    if (!String(v || '').trim()) { if (inp) { inp.classList.remove('shake'); void inp.offsetWidth; inp.classList.add('shake'); inp.focus(); } return; }
+    if (inp) inp.value = '';
+    tdAdd(ev.target.dataset.date, v, ev.target.dataset.place || ''); return;
   }
   if (ev.target && ev.target.id === 'shop-form') { ev.preventDefault(); const inp = $('#shop-in'); if (inp && inp.value.trim()) { shopAdd(inp.value); inp.value = ''; } if (inp) inp.focus(); }
 });
@@ -6255,7 +6838,7 @@ document.addEventListener('input', ev => {
   if (ev.target && ev.target.id === 'ex-q') { S.exQ = ev.target.value; renderExGrid(); }
   if (ev.target && ev.target.id === 'exp-q') { S.expQ = ev.target.value; renderExGrid(true); }
   const cxm = ev.target && ev.target.id && /^cxp-(\d+)-/.exec(ev.target.id); if (cxm) cxParamChanged(Number(cxm[1]));
-  if (ev.target && ev.target.id && /^cxn-\d+$/.test(ev.target.id)) { clearTimeout(draftT); draftT = setTimeout(saveDraftNow, 500); }
+  if (ev.target && ev.target.id && /^cxn-\d+$/.test(ev.target.id)) { if (S.cur && S.cur.type === 'sport') S.cur.touched = true; clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 400); wkProgress(); }
   if (ev.target && ev.target.id === 'msg-text') { clGrow(); if (S.cur && S.cur.type === 'req') S.cur.draft = ev.target.value; }
   if (ev.target && ev.target.id === 'fq-text') { S.fqText = ev.target.value; clearTimeout(S.fqT); S.fqT = setTimeout(() => { const pv = $('#fq-prev'); if (pv) pv.innerHTML = fqPrevHtml(S.fqText); }, 150); }
 });
@@ -6265,18 +6848,19 @@ $('#sheet').addEventListener('input', ev => {
   if (ev.target.id === 'ev-n') repNote();
   if (ev.target.id === 'sl-bed' || ev.target.id === 'sl-wake') sleepDurNote();
   if (c && c.type === 'sport' && ev.target.id && ev.target.id.startsWith('lg-')) {
+    c.touched = true;
     const m = /^lg-(\d+-\d+-\d+)/.exec(ev.target.id);
     if (m && ev.target.value.trim()) markSetTime(m[1]);
     clearTimeout(draftT);
-    draftT = setTimeout(saveDraftNow, 400);
+    draftT = setTimeout(() => saveDraftNow(true), 300);
     wkProgress();
   }
 });
 document.addEventListener('change', async ev => {
   const el = ev.target;
   if (el.id === 'pg-ex') { S.pgEx = el.value; const box = document.getElementById('pg-chart'); if (box) box.innerHTML = exChartHtml(el.value, exSeries()[el.value]); return; }
-  if (el.id && el.id.startsWith('lg-') && el.type === 'checkbox') {
-    const c = S.cur; if (c && c.type === 'sport') { saveDraftNow(); wkProgress(); }
+  if (el.id && (el.id.startsWith('lg-') || /^cxd-\d+$/.test(el.id)) && el.type === 'checkbox') {
+    const c = S.cur; if (c && c.type === 'sport') { saveDraftNow(true); wkProgress(); }
     return;
   }
   if (el.matches && el.matches('[data-slot]')) {
@@ -6386,7 +6970,12 @@ const ICP = {
   dumb: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
   scan: '<path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>',
   warn: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4M12 17h.01"/>',
-  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  briefcase: '<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M8.5 7.5V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5v2M3 12.5h18"/>',
+  home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/><path d="M9.5 20.5v-6h5v6"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><circle cx="8.5" cy="13.5" r="1"/><circle cx="12" cy="13.5" r="1"/><circle cx="15.5" cy="13.5" r="1"/><circle cx="8.5" cy="17" r="1"/><circle cx="12" cy="17" r="1"/>',
+  layers: '<rect x="4" y="4" width="16" height="6.5" rx="2"/><rect x="4" y="13.5" width="16" height="6.5" rx="2"/>',
+  slides: '<rect x="3" y="5" width="12.5" height="14" rx="2.5"/><path d="M18.5 7.5v9"/>'
 };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICP[n] || ''}</svg>`;
 const openAttr = k => S.open.has(k) ? ' open' : '';
@@ -7822,6 +8411,7 @@ setInterval(() => {
   if (t !== S.lastToday) {
     const md = $('#m-date');
     if (md.value === S.lastToday) md.value = t;
+    if (S.planDate === S.lastToday) S.planDate = t;
     S.lastToday = t;
     render();
   }
