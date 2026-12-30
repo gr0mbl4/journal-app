@@ -3376,9 +3376,27 @@ function sportCardHtml(i, posIdx, isDeck) {
 }
 async function expandInlineSport(id) {
   const i = findInst(id); if (!i) return;
+  const stageBefore = document.getElementById('deck-stage');
+  const hStage0 = stageBefore ? stageBefore.getBoundingClientRect().height : 0;
+  const cardBefore = stageBefore && stageBefore.querySelector('.deck-card[data-pos="0"]');
+  const hCard0 = cardBefore ? cardBefore.getBoundingClientRect().height : 0;
   S.inlineOpen = id;
   S.deckCard = 'sport-' + id;
   refreshPlanStage();
+  // Плавное вертикальное раскрытие карточки и стопки из прежней высоты (без мгновенного скачка)
+  const stageAfter = document.getElementById('deck-stage');
+  const cardAfter = stageAfter && stageAfter.querySelector(`.dc-card.dc-sport[data-sport-card="${CSS.escape(id)}"][data-pos="0"]`);
+  if (stageAfter && cardAfter && hStage0 && hCard0) {
+    stageAfter.classList.add('no-trans'); cardAfter.classList.add('no-trans');
+    stageAfter.style.height = hStage0 + 'px';
+    cardAfter.style.height = hCard0 + 'px';
+    void cardAfter.offsetHeight;
+    stageAfter.classList.remove('no-trans'); cardAfter.classList.remove('no-trans');
+    requestAnimationFrame(() => {
+      stageAfter.style.height = '';
+      cardAfter.style.height = '';
+    });
+  }
   const mks = [monthKey(i.eff), monthShift(monthKey(i.eff), -1)];
   if (mks.some(mk => !S.workouts[mk])) {
     await ensureWorkouts(mks);
@@ -3389,9 +3407,26 @@ function collapseInlineSport(id) {
   const i = findInst(id);
   if (i && workoutHasAnyValue(i)) return;
   if (S.inlineSport && S.inlineSport.id === id) { try { saveDraftNow(false); } catch (_) {} }
+  const stageBefore = document.getElementById('deck-stage');
+  const hStage0 = stageBefore ? stageBefore.getBoundingClientRect().height : 0;
+  const cardBefore = stageBefore && stageBefore.querySelector('.deck-card[data-pos="0"]');
+  const hCard0 = cardBefore ? cardBefore.getBoundingClientRect().height : 0;
   S.inlineOpen = '';
   S.inlineSport = null;
   refreshPlanStage();
+  const stageAfter = document.getElementById('deck-stage');
+  const cardAfter = stageAfter && stageAfter.querySelector('.deck-card[data-pos="0"]');
+  if (stageAfter && cardAfter && hStage0 && hCard0) {
+    stageAfter.classList.add('no-trans'); cardAfter.classList.add('no-trans');
+    stageAfter.style.height = hStage0 + 'px';
+    cardAfter.style.height = hCard0 + 'px';
+    void cardAfter.offsetHeight;
+    stageAfter.classList.remove('no-trans'); cardAfter.classList.remove('no-trans');
+    requestAnimationFrame(() => {
+      stageAfter.style.height = '';
+      cardAfter.style.height = '';
+    });
+  }
 }
 function syncDeckHeight(stage) {
   stage = stage || document.getElementById('deck-stage');
@@ -3528,7 +3563,15 @@ function wireCardScrollFades() {
     }
   });
 }
-function applyDeckPositions(stage, orderIds, activeId) {
+function setDeckTabUi(cardId) {
+  document.querySelectorAll('#deck-tabs .dt-tab').forEach(b => {
+    const on = b.dataset.card === cardId;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  positionDeckPill(true);
+}
+function applyDeckPositions(stage, orderIds, activeId, flownOutEl) {
   const cards = Array.from(stage.querySelectorAll('.deck-card'));
   const N = orderIds.length;
   const curIdx = Math.max(0, orderIds.indexOf(activeId));
@@ -3536,17 +3579,25 @@ function applyDeckPositions(stage, orderIds, activeId) {
   cards.forEach(el => {
     const idx = orderIds.indexOf(el.dataset.cardId);
     const pos = (idx - curIdx + N) % N;
-    el.dataset.pos = String(pos);
-    el.classList.remove('swiping', 'fly-out', 'is-incoming');
-    el.style.transform = '';
-    el.style.opacity = '';
+    const isFlown = el === flownOutEl;
+    if (isFlown) {
+      // Улетевшую карточку ставим в конец стопки мгновенно невидимой, затем мягко проявляем — БЕЗ обратного пролёта через экран!
+      el.classList.add('no-trans');
+      el.classList.remove('swiping', 'fly-out', 'is-incoming');
+      el.dataset.pos = String(pos);
+      el.style.transform = '';
+      el.style.opacity = '0';
+      void el.offsetWidth;
+      el.classList.remove('no-trans');
+      requestAnimationFrame(() => { el.style.opacity = ''; });
+    } else {
+      el.classList.remove('swiping', 'fly-out', 'is-incoming', 'no-trans');
+      el.dataset.pos = String(pos);
+      el.style.transform = '';
+      el.style.opacity = '';
+    }
   });
-  document.querySelectorAll('#deck-tabs .dt-tab').forEach(b => {
-    const on = b.dataset.card === S.deckCard;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', String(on));
-  });
-  positionDeckPill(true);
+  setDeckTabUi(S.deckCard);
   syncDeckHeight(stage);
   wireCardScrollFades();
 }
@@ -3562,15 +3613,10 @@ function deckGoTo(cardId, swipeDir) {
   const nextEl = stage.querySelector(`.deck-card[data-card-id="${CSS.escape(cardId)}"]`);
   if (!curEl || !nextEl) { applyDeckPositions(stage, order, cardId); return; }
   const dir = swipeDir || (order.indexOf(cardId) > order.indexOf(S.deckCard) ? -1 : 1);
-  document.querySelectorAll('#deck-tabs .dt-tab').forEach(b => {
-    const on = b.dataset.card === cardId;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', String(on));
-  });
-  positionDeckPill(true);
+  setDeckTabUi(cardId);
   nextEl.classList.add('is-incoming');
   curEl.classList.add('fly-out');
-  curEl.style.transform = `translate3d(${dir * 106}%,10px,0) rotate(${dir * 6}deg)`;
+  curEl.style.transform = `translate3d(${dir * 108}%,10px,0) rotate(${dir * 5}deg)`;
   curEl.style.opacity = '0';
   nextEl.style.transform = 'translate3d(0,0,0) scale(1)';
   nextEl.style.opacity = '1';
@@ -3578,7 +3624,7 @@ function deckGoTo(cardId, swipeDir) {
   stage.classList.toggle('has-expanded-sport', nextExp);
   const ps = document.getElementById('plan-stage'); if (ps) ps.classList.toggle('sport-expanded', nextExp);
   clearTimeout(S.deckT);
-  S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId), 210);
+  S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId, curEl), 285);
 }
 function wirePlanDeck() {
   const stage = document.getElementById('deck-stage');
@@ -3588,7 +3634,7 @@ function wirePlanDeck() {
   requestAnimationFrame(() => positionDeckPill(false));
   if (!stage || stage.dataset.wired) return;
   stage.dataset.wired = '1';
-  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, front = null, incoming = null, order = [], curIdx = 0, startedOnIn = false;
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, front = null, incoming = null, third = null, order = [], curIdx = 0, startedOnIn = false;
 
   const start = (cx, cy, target) => {
     if (DRAG.lift) return;
@@ -3601,14 +3647,14 @@ function wirePlanDeck() {
     front = stage.querySelector('.deck-card[data-pos="0"]');
     if (!front) return;
     clearTimeout(S.deckT);
-    x0 = cx; y0 = cy; t0 = Date.now(); dx = 0; mode = null; incoming = null;
+    x0 = cx; y0 = cy; t0 = Date.now(); dx = 0; mode = null; incoming = null; third = null;
   };
   const move = (cx, cy, ev) => {
     if (!front || mode === 'v' || DRAG.lift) { if (DRAG.lift) cancel(); return; }
     const ddx = cx - x0, ddy = cy - y0;
     if (!mode) {
-      const thresh = startedOnIn ? 22 : 10;
-      const ratio = startedOnIn ? 1.65 : 1.35;
+      const thresh = startedOnIn ? 22 : 9;
+      const ratio = startedOnIn ? 1.6 : 1.3;
       if (Math.abs(ddx) < thresh && Math.abs(ddy) < 10) return;
       if (Math.abs(ddx) > Math.abs(ddy) * ratio && Math.abs(ddx) >= thresh) {
         mode = 'h';
@@ -3627,50 +3673,76 @@ function wirePlanDeck() {
       incoming.style.transform = ''; incoming.style.opacity = '';
     }
     incoming = nextEl;
-    const prog = Math.min(1, Math.abs(dx) / 165);
-    const arcY = Math.min(16, Math.abs(dx) * 0.045);
-    const rot = Math.max(-9, Math.min(9, dx * 0.03));
-    front.style.transform = `translate3d(${dx}px,${arcY.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
-    front.style.opacity = String(Math.max(0.45, 1 - prog * 0.45));
+    const thirdEl = N > 2 ? stage.querySelector(`.deck-card[data-card-id="${CSS.escape(order[(nextIdx + (dx < 0 ? 1 : N - 1)) % N])}"]`) : null;
+    if (third && third !== thirdEl) {
+      third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = '';
+    }
+    third = thirdEl !== front && thirdEl !== incoming ? thirdEl : null;
+
+    const prog = Math.min(1, Math.abs(dx) / 185);
+    const ease = 1 - Math.pow(1 - prog, 2);
+    const arcY = Math.min(14, Math.abs(dx) * 0.036);
+    const rot = Math.max(-7.5, Math.min(7.5, dx * 0.024));
+    front.style.transform = `translate3d(${dx.toFixed(1)}px,${arcY.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
+    front.style.opacity = String(Math.max(0.55, 1 - ease * 0.38));
     if (incoming) {
       incoming.classList.add('is-incoming', 'swiping');
-      const sc = 0.955 + 0.045 * prog, ty = 14 * (1 - prog), op = 0.96 + 0.04 * prog;
-      incoming.style.transform = `translate3d(0,${ty.toFixed(1)}px,0) scale(${sc.toFixed(3)})`;
+      const sc = 0.955 + 0.045 * ease, ty = 14 * (1 - ease), op = 0.96 + 0.04 * ease;
+      incoming.style.transform = `translate3d(0,${ty.toFixed(1)}px,0) scale(${sc.toFixed(4)})`;
       incoming.style.opacity = op.toFixed(3);
+    }
+    if (third) {
+      third.classList.add('swiping');
+      const sc3 = 0.91 + 0.045 * ease, ty3 = 26 - 12 * ease, op3 = 0.84 + 0.12 * ease;
+      third.style.transform = `translate3d(0,${ty3.toFixed(1)}px,0) scale(${sc3.toFixed(4)})`;
+      third.style.opacity = op3.toFixed(3);
     }
     if (ev && ev.cancelable) ev.preventDefault();
   };
   const cancel = () => {
     if (front) { front.classList.remove('swiping', 'fly-out'); front.style.transform = ''; front.style.opacity = ''; }
     if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
-    front = null; incoming = null; mode = null; startedOnIn = false;
+    if (third) { third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = ''; }
+    front = null; incoming = null; third = null; mode = null; startedOnIn = false;
   };
   const end = () => {
     if (mode !== 'h' || !front) { cancel(); return; }
     const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
     const N = order.length;
-    if (Math.abs(dx) > 56 || (Math.abs(dx) > 26 && vx > 0.35)) {
+    if (Math.abs(dx) > 52 || (Math.abs(dx) > 24 && vx > 0.32)) {
       const dir = dx < 0 ? -1 : 1;
       const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
       const nextId = order[nextIdx];
-      front.classList.remove('swiping'); front.classList.add('fly-out');
-      front.style.transform = `translate3d(${dir * 112}%,12px,0) rotate(${dir * 7}deg)`;
-      front.style.opacity = '0';
+      const flown = front;
+      // Сразу переводим верхнюю капсулу вкладок и высоту стопки (0 мс задержки!)
+      setDeckTabUi(nextId);
+      const nextExp = !!(incoming && incoming.classList.contains('dc-sport') && incoming.classList.contains('is-expanded'));
+      stage.classList.toggle('has-expanded-sport', nextExp);
+      const ps = document.getElementById('plan-stage'); if (ps) ps.classList.toggle('sport-expanded', nextExp);
+      flown.classList.remove('swiping'); flown.classList.add('fly-out');
+      flown.style.transform = `translate3d(${dir * 108}%,10px,0) rotate(${dir * 6}deg)`;
+      flown.style.opacity = '0';
       if (incoming) {
         incoming.classList.remove('swiping');
         incoming.style.transform = 'translate3d(0,0,0) scale(1)';
         incoming.style.opacity = '1';
       }
+      if (third) {
+        third.classList.remove('swiping');
+        third.style.transform = 'translate3d(0,14px,0) scale(.955)';
+        third.style.opacity = '0.96';
+      }
       S.deckSwipedAt = Date.now();
       const stRef = stage, ordRef = order.slice();
-      front = null; incoming = null; mode = null; startedOnIn = false;
+      front = null; incoming = null; third = null; mode = null; startedOnIn = false;
       clearTimeout(S.deckT);
-      S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId), 200);
+      S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId, flown), 285);
     } else {
       front.classList.remove('swiping');
       front.style.transform = ''; front.style.opacity = '';
       if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
-      front = null; incoming = null; mode = null; startedOnIn = false;
+      if (third) { third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = ''; }
+      front = null; incoming = null; third = null; mode = null; startedOnIn = false;
     }
   };
   stage.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
@@ -4803,6 +4875,7 @@ function openSheet(html, keepScroll, mode) {
   const wasHidden = sh.hidden, key = sheetKey(html), restoring = NAV.noPush;
   const isDrawer = mode === 'drawer';
   clearTimeout(S.sheetCloseT);
+  sh.classList.remove('is-closing');
   panel.classList.remove('closing');
   NAV.noPush = false;
   if (wasHidden) { NAV.stack = []; histPush('sheet'); }
@@ -4861,7 +4934,7 @@ function navBack() {
 }
 // Сохранили на вложенном экране — вернуться на предыдущий (он откроется со свежими данными), а не закрывать всю шторку
 function sheetDone() { if (NAV.stack.length) navBack(); else closeSheet(); }
-function closeSheet() {
+function closeSheet(immediate) {
   const sh = $('#sheet'), p = document.querySelector('.sheet-panel');
   const wasSport = S.cur && S.cur.type === 'sport';
   if (wasSport) { try { saveDraftNow(false); } catch (_) {} }
@@ -4871,16 +4944,17 @@ function closeSheet() {
   S.cur = null;
   document.body.classList.remove('locked', 'sheet-depth');
   const finish = () => {
-    sh.hidden = true; sh.classList.remove('is-drawer');
+    sh.hidden = true; sh.classList.remove('is-drawer', 'is-closing');
     if (p && p.style) { p.style.transform = ''; p.style.opacity = ''; p.style.transition = ''; p.classList.remove('drag', 'snap', 'chat-mode', 'drawer-mode', 'closing'); }
     vvFit();
     if (wasSport && S.tab === 'plan' && S.dirty.has('plan')) { S.dirty.delete('plan'); refreshPlanStage(); }
   };
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!sh.hidden && p && !reduced && !p.classList.contains('snap')) {
+  if (!immediate && !sh.hidden && p && !reduced && !p.classList.contains('snap')) {
+    sh.classList.add('is-closing');
     p.classList.add('closing');
     clearTimeout(S.sheetCloseT);
-    S.sheetCloseT = setTimeout(finish, 195);
+    S.sheetCloseT = setTimeout(finish, 240);
   } else {
     finish();
   }
@@ -4926,23 +5000,39 @@ if (window.visualViewport) { window.visualViewport.addEventListener('resize', vv
     e.preventDefault();
   }, { passive: false });
   const end = () => {
+    const sh = $('#sheet');
     if (mode === 'drawer-drag') {
       panel.classList.remove('drag'); panel.classList.add('snap');
-      if (dx > 85) { panel.style.transform = 'translateX(106%)'; setTimeout(NAV.stack.length ? navBack : closeSheet, 175); }
-      else panel.style.transform = '';
+      if (dx > 85) {
+        if (sh) sh.classList.add('is-closing');
+        panel.style.transform = 'translateX(106%)'; panel.style.opacity = '0';
+        setTimeout(() => NAV.stack.length ? navBack() : closeSheet(true), 230);
+      } else panel.style.transform = '';
       mode = null; return;
     }
     if (mode !== 'drag') { mode = null; return; }
     panel.classList.remove('drag'); panel.classList.add('snap');
-    if (dy > 110) { panel.style.transform = 'translateY(100%)'; setTimeout(NAV.stack.length ? navBack : closeSheet, 180); }
-    else panel.style.transform = '';
+    if (dy > 110) {
+      if (sh) sh.classList.add('is-closing');
+      panel.style.transform = 'translateY(100%)'; panel.style.opacity = '0';
+      setTimeout(() => NAV.stack.length ? navBack() : closeSheet(true), 230);
+    } else panel.style.transform = '';
     mode = null;
   };
   panel.addEventListener('touchend', end);
   panel.addEventListener('touchcancel', end);
 })();
-let toastT;
-function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, String(msg).length > 70 ? 6500 : 3400); }
+let toastT, toastHideT;
+function toast(msg) {
+  const el = $('#toast'); if (!el) return;
+  clearTimeout(toastT); clearTimeout(toastHideT);
+  el.classList.remove('out');
+  el.textContent = msg; el.hidden = false;
+  toastT = setTimeout(() => {
+    el.classList.add('out');
+    toastHideT = setTimeout(() => { el.hidden = true; el.classList.remove('out'); }, 220);
+  }, String(msg).length > 70 ? 6200 : 3200);
+}
 function busy(btn, on) { if (btn) btn.disabled = on; }
 
 /* ---------- study actions ---------- */
@@ -6702,7 +6792,7 @@ function moveNavPill(nav, animate) {
     const rel = Math.max(-1, Math.min(1, ((cx - r.left) / Math.max(1, r.width) - 0.5) * 2));
     bar.style.setProperty('--tap-x', ((cx - r.left) / Math.max(1, r.width) * 100).toFixed(1) + '%');
     bar.classList.add('bending');
-    bar.style.transform = `perspective(560px) rotateY(${(rel * 2.8).toFixed(2)}deg) rotateX(1.8deg) translateY(1px)`;
+    bar.style.transform = `perspective(560px) rotateY(${(rel * 1.8).toFixed(2)}deg) rotateX(1.1deg) translateY(0.5px)`;
   };
   const release = () => {
     if (!bar.classList.contains('bending')) return;
@@ -6731,11 +6821,17 @@ function setTab(t, userAction, swipeDir) {
     sec.hidden = x !== t;
     sec.classList.remove('tab-enter', 'tab-enter-l', 'tab-enter-r', 'cal-expand', 'tab-swiping');
     sec.style.transform = '';
+    sec.style.opacity = '';
   });
   const activeSec = $('#tab-' + t);
   if (activeSec && prevTab && prevTab !== t) {
+    let dir = swipeDir;
+    if (!dir && t !== 'cal' && prevTab !== 'cal') {
+      const pi = NAV_ORDER.indexOf(prevTab), ni = NAV_ORDER.indexOf(t);
+      if (pi >= 0 && ni >= 0 && pi !== ni) dir = ni > pi ? 'l' : 'r';
+    }
     void activeSec.offsetWidth;
-    const cls = t === 'cal' ? 'cal-expand' : swipeDir === 'l' ? 'tab-enter-l' : swipeDir === 'r' ? 'tab-enter-r' : 'tab-enter';
+    const cls = t === 'cal' ? 'cal-expand' : dir === 'l' ? 'tab-enter-l' : dir === 'r' ? 'tab-enter-r' : 'tab-enter';
     activeSec.classList.add(cls);
   }
   const nav = t === 'cal' ? 'plan' : (t === 'lessons' ? 'deals' : t);
@@ -6746,7 +6842,7 @@ function setTab(t, userAction, swipeDir) {
   if (t === 'plan') requestAnimationFrame(() => { positionDeckPill(false); syncDeckHeight(); wireCardScrollFades(); });
   if (t === 'lessons' && S.ready) loadNotes();
 }
-/* Свайпы влево/вправо между основными разделами журнала (План ↔ Дела ↔ Спорт ↔ Еда ↔ Деньги) */
+/* Шёлково-плавные свайпы влево/вправо между основными разделами журнала (План ↔ Дела ↔ Спорт ↔ Еда ↔ Деньги) */
 (function wireTabSwipes() {
   let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, activeSec = null, curIdx = -1;
   const skipTarget = el => {
@@ -6770,29 +6866,43 @@ function setTab(t, userAction, swipeDir) {
     if (curIdx < 0 || e.touches.length !== 1 || DRAG.lift || mode === 'v') return;
     const ddx = e.touches[0].clientX - x0, ddy = e.touches[0].clientY - y0;
     if (!mode) {
-      if (Math.abs(ddx) < 12 && Math.abs(ddy) < 12) return;
-      if (Math.abs(ddx) > Math.abs(ddy) * 1.45) {
+      if (Math.abs(ddx) < 11 && Math.abs(ddy) < 11) return;
+      if (Math.abs(ddx) > Math.abs(ddy) * 1.4) {
         mode = 'h';
-        if (activeSec) activeSec.classList.add('tab-swiping');
+        if (activeSec) {
+          activeSec.classList.remove('tab-enter', 'tab-enter-l', 'tab-enter-r');
+          activeSec.classList.add('tab-swiping');
+        }
       } else { mode = 'v'; return; }
     }
     dx = ddx;
     const atEdge = (curIdx === 0 && dx > 0) || (curIdx === NAV_ORDER.length - 1 && dx < 0);
-    const shift = Math.max(-72, Math.min(72, dx * (atEdge ? 0.14 : 0.28)));
-    if (activeSec) activeSec.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
+    const damped = Math.sign(dx) * Math.pow(Math.abs(dx), 0.86) * (atEdge ? 0.16 : 0.52);
+    const shift = Math.max(-96, Math.min(96, damped));
+    if (activeSec) {
+      activeSec.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
+      if (!atEdge) activeSec.style.opacity = String(Math.max(0.72, 1 - Math.abs(shift) / 300));
+    }
     if (e.cancelable) e.preventDefault();
   };
   const onEnd = () => {
-    if (activeSec) { activeSec.classList.remove('tab-swiping'); activeSec.style.transform = ''; }
     if (mode === 'h' && curIdx >= 0) {
       const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
-      if (Math.abs(dx) > 56 || (Math.abs(dx) > 30 && vx > 0.36)) {
-        const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
-        if (nextIdx >= 0 && nextIdx < NAV_ORDER.length) {
-          S.tabSwipedAt = Date.now();
-          setTab(NAV_ORDER[nextIdx], true, dx < 0 ? 'l' : 'r');
-        }
+      const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+      const canSwitch = nextIdx >= 0 && nextIdx < NAV_ORDER.length && (Math.abs(dx) > 52 || (Math.abs(dx) > 26 && vx > 0.32));
+      if (canSwitch) {
+        S.tabSwipedAt = Date.now();
+        // Переключаем сразу без рывка старой вкладки назад к 0
+        setTab(NAV_ORDER[nextIdx], true, dx < 0 ? 'l' : 'r');
+      } else if (activeSec) {
+        activeSec.classList.remove('tab-swiping');
+        activeSec.style.transform = '';
+        activeSec.style.opacity = '';
       }
+    } else if (activeSec) {
+      activeSec.classList.remove('tab-swiping');
+      activeSec.style.transform = '';
+      activeSec.style.opacity = '';
     }
     curIdx = -1; activeSec = null; mode = null; dx = 0;
   };
