@@ -776,11 +776,46 @@ details.days-more{background:transparent;border-style:dashed}
 .settings.fold .set-row{margin-top:10px}
 
 /* деньги */
-.m-hero{display:grid;gap:2px;width:100%;margin-top:12px;padding:16px 18px;border-radius:26px;text-align:left;cursor:pointer;color:var(--ink);border:1px solid var(--glass-line);background:linear-gradient(135deg,color-mix(in srgb,#17A35A 15%,var(--glass-2)),color-mix(in srgb,#14B8A6 11%,var(--glass-2)));box-shadow:var(--hl),var(--lift)}
+.m-hero{display:grid;gap:4px;width:100%;margin-top:12px;padding:15px 17px;border-radius:26px;text-align:left;cursor:pointer;color:var(--ink);border:1px solid var(--glass-line);background:linear-gradient(135deg,color-mix(in srgb,#17A35A 15%,var(--glass-2)),color-mix(in srgb,#14B8A6 11%,var(--glass-2)));box-shadow:var(--hl),var(--lift);transition:transform .16s var(--ease)}
+.m-hero:active{transform:scale(.975)}
+.m-hero-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .m-hero .h-k{font-size:13px;color:var(--muted);font-weight:600}
-.m-hero .h-v{font:800 38px/1.08 var(--f-disp);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
-.m-hero .h-v small{font-size:20px;color:var(--muted);margin-left:6px;font-weight:700}
+.m-hero .h-v{font:800 36px/1.08 var(--f-disp);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.m-hero .h-v small{font-size:19px;color:var(--muted);margin-left:5px;font-weight:700}
 .m-hero .h-s{font-size:12.5px;color:var(--muted)}
+.m-hero-day{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font:700 12.5px var(--f-disp);font-variant-numeric:tabular-nums;background:color-mix(in srgb,#17A35A 18%,var(--glass));color:var(--ok);border:1px solid color-mix(in srgb,#17A35A 28%,transparent)}
+.m-hero-day.warn{background:color-mix(in srgb,#D97706 18%,var(--glass));color:#D97706;border-color:color-mix(in srgb,#D97706 30%,transparent)}
+.m-hero-day.over{background:color-mix(in srgb,var(--bad) 16%,var(--glass));color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}
+.mq-bar{display:flex;gap:8px;overflow-x:auto;margin:10px -16px 0;padding:2px 16px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.mq-bar::-webkit-scrollbar{display:none}
+.mq-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 13px;border-radius:16px;border:1px solid var(--glass-line);background:var(--glass-2);color:var(--ink);font:600 13.5px var(--f-ui);box-shadow:var(--hl);cursor:pointer;transition:transform .15s var(--ease),background .15s;white-space:nowrap}
+.mq-chip:active{transform:scale(.95)}
+.mq-chip.one{background:linear-gradient(135deg,color-mix(in srgb,#17A35A 16%,var(--glass-2)),var(--glass-2));border-color:color-mix(in srgb,#17A35A 30%,var(--glass-line))}
+.mq-chip.save{background:linear-gradient(135deg,color-mix(in srgb,var(--study) 15%,var(--glass-2)),var(--glass-2))}
+.mq-chip.on{border-color:var(--money);background:color-mix(in srgb,var(--money) 16%,var(--glass-2))}
+.m-subtabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:12px;padding:4px;border-radius:18px;background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--hl)}
+.m-subtab{position:relative;min-height:38px;padding:6px 8px;border:0;border-radius:14px;background:transparent;color:var(--muted);font:600 13px var(--f-ui);cursor:pointer;transition:color .18s var(--ease),background .18s var(--ease),transform .14s var(--ease);display:flex;align-items:center;justify-content:center;gap:5px}
+.m-subtab:active{transform:scale(.965)}
+.m-subtab.on{background:var(--glass-2);color:var(--ink);box-shadow:var(--hl)}
+.m-subtab .m-bdg{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font:700 11px var(--f-disp);background:color-mix(in srgb,var(--money) 20%,transparent);color:var(--money)}
+.m-pane{margin-top:2px;animation:mPaneIn .22s var(--ease) both}
+.m-pane[hidden]{display:none}
+@keyframes mPaneIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.cd-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:14px 16px;border-radius:22px;border:1px solid var(--glass-line);background:linear-gradient(135deg,color-mix(in srgb,#17A35A 13%,var(--glass-2)),var(--glass-2));box-shadow:var(--hl)}
+.cd-hero b{display:block;font:800 22px/1.15 var(--f-disp);color:var(--ok);font-variant-numeric:tabular-nums}
+.cd-hero span{font-size:12.5px;color:var(--muted)}
+.cd-card{display:grid;gap:8px;padding:13px 15px;border-radius:20px;border:1px solid var(--glass-line);background:var(--glass-2);box-shadow:var(--hl)}
+.cd-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.cd-name{font:700 15px/1.25 var(--f-ui);color:var(--ink)}
+.cd-amt{font:800 16px var(--f-disp);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cd-meta{font-size:12.5px;color:var(--muted)}
+.cd-meta.ready{color:var(--ok);font-weight:600}
+.cd-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cd-acts .btn{min-height:40px;font-size:13.5px}
+.mq-amt-in{font:800 32px/1.15 var(--f-disp)!important;text-align:center;letter-spacing:-.02em;font-variant-numeric:tabular-nums;padding:14px 12px!important}
+.mq-presets{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
+.mq-presets button{padding:7px 11px;border-radius:12px;border:1px solid var(--glass-line);background:var(--glass);color:var(--ink);font:600 13px var(--f-disp);cursor:pointer}
+.mq-presets button:active{transform:scale(.95)}
 .acc-chips{display:flex;gap:8px;overflow-x:auto;margin:10px -16px 0;padding:0 16px 2px;scrollbar-width:none}
 .acc-chips::-webkit-scrollbar{display:none}
 .acc-chip{flex:0 0 auto;display:grid;gap:1px;text-align:left;padding:8px 14px;border-radius:16px;border:1px solid var(--glass-line);background:var(--glass);color:var(--ink);cursor:pointer;font-size:12.5px}
@@ -2583,10 +2618,10 @@ input,select,textarea,
 
     <section id="tab-money" class="tab" aria-label="Деньги" hidden>
       <div id="money-accounts"></div>
-      <div id="money-plan"></div>
-      <form id="money-add" class="card" autocomplete="off">
+      <div id="money-quick" class="mq-bar" aria-label="Быстрая запись траты"></div>
+      <form id="money-add" class="card" autocomplete="off" hidden>
         <div class="card-h">
-          <label class="fld" for="m-text">Записать</label>
+          <label class="fld" for="m-text">Записать текстом</label>
           <div class="ctl">
             <select id="m-kind" aria-label="Тип записи">
               <option value="spend">Траты</option>
@@ -2597,7 +2632,7 @@ input,select,textarea,
             <input type="date" id="m-date" aria-label="Дата">
           </div>
         </div>
-        <textarea id="m-text" rows="2" placeholder="хлеб 45, такси 320, протеин 2400"></textarea>
+        <textarea id="m-text" rows="2" placeholder="хлеб 45, такси 320, озон 1450"></textarea>
         <p class="err" id="m-err" hidden></p>
         <div class="form-row">
           <button type="submit" class="btn money" id="m-submit">Добавить</button>
@@ -2605,31 +2640,41 @@ input,select,textarea,
         </div>
       </form>
       <div id="money-inbox"></div>
-      <div id="money-goals"></div>
-      <div class="month-bar">
-        <button type="button" class="btn sm" data-action="m-prev" aria-label="Предыдущий период">‹</button>
-        <div class="ml" id="m-label"></div>
-        <button type="button" class="btn sm" data-action="m-next" id="m-next" aria-label="Следующий период">›</button>
+      <div id="money-subtabs" class="m-subtabs" role="tablist" aria-label="Разделы денег"></div>
+      <div id="m-pane-now" class="m-pane">
+        <div id="money-plan"></div>
+        <div id="money-recent"></div>
       </div>
-      <div id="money-summary"></div>
-      <div id="money-list"></div>
-      <details class="fold settings" data-k="m-set"><summary><span>Настройки периода и валюты</span></summary>
-        <div class="set-row">
-          <label for="m-period">Месяц бюджета начинается</label>
-          <select id="m-period"></select>
+      <div id="m-pane-cool" class="m-pane" hidden>
+        <div id="money-cooldown"></div>
+      </div>
+      <div id="m-pane-plan" class="m-pane" hidden>
+        <div id="money-goals"></div>
+        <div class="month-bar">
+          <button type="button" class="btn sm" data-action="m-prev" aria-label="Предыдущий период">‹</button>
+          <div class="ml" id="m-label"></div>
+          <button type="button" class="btn sm" data-action="m-next" id="m-next" aria-label="Следующий период">›</button>
         </div>
-        <div class="set-row">
-          <label for="m-cur">Валюта</label>
-          <select id="m-cur">
-            <option value="₽">₽ рубль</option>
-            <option value="zł">zł злотый</option>
-            <option value="€">€ евро</option>
-            <option value="$">$ доллар</option>
-            <option value="₸">₸ тенге</option>
-            <option value="Br">Br бел. рубль</option>
-          </select>
-        </div>
-      </details>
+        <div id="money-summary"></div>
+        <div id="money-list"></div>
+        <details class="fold settings" data-k="m-set"><summary><span>Настройки периода и валюты</span></summary>
+          <div class="set-row">
+            <label for="m-period">Месяц бюджета начинается</label>
+            <select id="m-period"></select>
+          </div>
+          <div class="set-row">
+            <label for="m-cur">Валюта</label>
+            <select id="m-cur">
+              <option value="₽">₽ рубль</option>
+              <option value="zł">zł злотый</option>
+              <option value="€">€ евро</option>
+              <option value="$">$ доллар</option>
+              <option value="₸">₸ тенге</option>
+              <option value="Br">Br бел. рубль</option>
+            </select>
+          </div>
+        </details>
+      </div>
     </section>
   </main>
 </div>
@@ -2672,6 +2717,6 @@ input,select,textarea,
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261230i"></script>
+<script src="app.js?v=20261230j"></script>
 </body>
 </html>

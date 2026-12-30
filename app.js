@@ -339,7 +339,11 @@ function accountsHtml() {
   const list = accounts(), cur = curSym(), av = availableNow();
   const full = av.cards.length && !av.missing.length;
   const rest = list.filter(a => a.type !== 'card' && !(demo() && a.type === 'debt'));
-  const hero = av.cards.length ? `<button type="button" class="m-hero" data-action="acct-cards"><span class="h-k">Доступно на картах</span><span class="h-v">${full ? fmt(Math.round(av.sum + av.delta)) + `<small>${esc(cur)}</small>` : '—'}</span><span class="h-s">${full ? esc(av.known.map(a => bankName(a.bank) || a.name).join(' + ')) + (av.n ? ` · с учётом ${av.n} ${plural(av.n, 'записи', 'записей', 'записей')}` : '') : 'нажми и впиши остатки'}</span></button>` : '';
+  const b = budgetNow();
+  const dayPill = b
+    ? `<span class="m-hero-day${b.left < 0 ? ' over' : b.perDay < 700 ? ' warn' : ''}">${b.left < 0 ? 'перерасход ' + fmt(Math.round(-b.left)) : fmt(Math.max(0, Math.floor(b.perDay))) + ' ' + esc(cur) + '/день'}</span>`
+    : '';
+  const hero = av.cards.length ? `<button type="button" class="m-hero" data-action="acct-cards"><span class="m-hero-top"><span class="h-k">Доступно на картах</span>${dayPill}</span><span class="h-v">${full ? fmt(Math.round(av.sum + av.delta)) + `<small>${esc(cur)}</small>` : '—'}</span><span class="h-s">${full ? esc(av.known.map(a => bankName(a.bank) || a.name).join(' + ')) + (b ? ` · до ${dm(b.end)} (${b.daysLeft} ${plural(b.daysLeft, 'день', 'дня', 'дней')})` : '') + (av.n ? ` · +${av.n} оп.` : '') : 'нажми и впиши остатки'}</span></button>` : '';
   const chips = `<div class="acc-chips">${rest.map(a => `<button type="button" class="acc-chip ${a.type}${a.type === 'debt' && !(Number(a.balance) > 0) ? ' zero' : ''}" data-action="acct" data-id="${esc(a.id)}"><span>${esc(a.name)}</span><b>${a.balance == null || a.balance === '' ? '?' : (a.type === 'debt' && Number(a.balance) > 0 ? '−' : '') + fmt(Math.round(a.balance))}</b></button>`).join('')}<button type="button" class="acc-chip add" data-action="acct-new" aria-label="${demo() ? 'Добавить карту или накопление' : 'Добавить карту, накопление или долг'}">+</button></div>`;
   return hero + chips;
 }
@@ -4667,6 +4671,187 @@ function openNotesSetup() {
     <div class="sh-acts"><button type="button" class="btn study block" data-action="notes-save">Сохранить</button></div>`);
 }
 
+const MONEY_QUICK_PRESETS = [
+  { k: 'lunch', ic: '🍽', label: 'Обед 290', name: 'Обед', cat: 'Кафе и доставка', kind: 'spend', instant: true, amount: 290 },
+  { k: 'magnit', ic: '🛒', label: 'Магнит', name: 'Магнит', cat: 'Продукты', kind: 'spend', presets: [300, 500, 800, 1200, 2000] },
+  { k: 'pyat', ic: '🛒', label: 'Пятёрочка', name: 'Пятёрочка', cat: 'Продукты', kind: 'spend', presets: [300, 500, 800, 1200, 2000] },
+  { k: 'taxi', ic: '🚕', label: 'Такси', name: 'Яндекс Такси', cat: 'Транспорт', kind: 'spend', presets: [150, 200, 250, 350, 500] },
+  { k: 'ozon', ic: '📦', label: 'Ozon/WB', name: 'Покупки на Ozon / WB', cat: 'Маркетплейсы', kind: 'spend', presets: [500, 1000, 2000, 3000, 5000], allowCool: true },
+  { k: 'cafe', ic: '☕', label: 'Кафе', name: 'Кафе', cat: 'Кафе и доставка', kind: 'spend', presets: [250, 400, 700, 1200, 2000] },
+  { k: 'pharm', ic: '💊', label: 'Аптека', name: 'Аптека', cat: 'Здоровье', kind: 'spend', presets: [300, 500, 800, 1500] },
+  { k: 'cash', ic: '💵', label: 'Наличные', name: 'Снятие наличных', cat: 'Наличные', kind: 'cash', presets: [1000, 2000, 3000, 5000] },
+  { k: 'save', ic: '🏦', label: 'В копилку', name: 'В копилку (накопления)', cat: 'Накопления', kind: 'transfer', dir: 'out', presets: [5000, 10000, 20000, 30000] },
+];
+
+function moneySubtab() {
+  if (!S.mSub) {
+    const saved = LS.get('bj-msub', 'now');
+    S.mSub = ['now', 'cool', 'plan'].includes(saved) ? saved : 'now';
+  }
+  return S.mSub;
+}
+function setMoneySubtab(k) {
+  S.mSub = ['now', 'cool', 'plan'].includes(k) ? k : 'now';
+  LS.set('bj-msub', S.mSub);
+  renderMoneySubtabs();
+}
+function cooldownList() { return Array.isArray(moneyCfg().cooldown) ? moneyCfg().cooldown : []; }
+function savedImpulseTotal() { return Number(moneyCfg().savedImpulse || 0); }
+
+function renderMoneyQuick() {
+  const el = $('#money-quick'); if (!el) return;
+  const textOpen = !$('#money-add')?.hidden;
+  el.innerHTML = MONEY_QUICK_PRESETS.map(p =>
+    `<button type="button" class="mq-chip${p.instant ? ' one' : ''}${p.k === 'save' ? ' save' : ''}" data-action="mq-pick" data-k="${p.k}">${p.ic} ${esc(p.label)}</button>`
+  ).join('')
+    + `<button type="button" class="mq-chip" data-action="mq-photo">📷 Фото</button>`
+    + `<button type="button" class="mq-chip${textOpen ? ' on' : ''}" data-action="mq-text">⌨ Текст</button>`;
+}
+
+function renderMoneySubtabs() {
+  const bar = $('#money-subtabs'); if (!bar) return;
+  const cur = moneySubtab();
+  const cd = cooldownList();
+  const tabs = [
+    { k: 'now', label: 'Сейчас' },
+    { k: 'cool', label: 'Подумать 24ч', badge: cd.length || 0 },
+    { k: 'plan', label: 'План и история' },
+  ];
+  bar.innerHTML = tabs.map(t =>
+    `<button type="button" class="m-subtab${cur === t.k ? ' on' : ''}" role="tab" aria-selected="${cur === t.k}" data-action="m-sub" data-k="${t.k}">${esc(t.label)}${t.badge ? `<span class="m-bdg">${t.badge}</span>` : ''}</button>`
+  ).join('');
+  const pNow = $('#m-pane-now'), pCool = $('#m-pane-cool'), pPlan = $('#m-pane-plan');
+  if (pNow) pNow.hidden = cur !== 'now';
+  if (pCool) pCool.hidden = cur !== 'cool';
+  if (pPlan) pPlan.hidden = cur !== 'plan';
+}
+
+function renderMoneyCooldown() {
+  const el = $('#money-cooldown'); if (!el) return;
+  const cur = esc(curSym()), list = cooldownList(), saved = savedImpulseTotal(), now = Date.now();
+  const pendingSum = list.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+  let h = `<div class="cd-hero"><div><span>Сэкономлено на импульсах</span><b>+${fmt(Math.round(saved))} ${cur}</b></div><button type="button" class="btn money sm" data-action="cd-add">+ На 24ч</button></div>`;
+  if (!list.length) {
+    h += `<div class="card" style="margin-top:10px"><p class="note" style="margin:0">Увидел что-то на Ozon/WB — закинь сюда вместо оплаты в тот же день. Через 24 часа либо купишь трезво, либо нажмёшь «Передумал» и сумма уйдёт в копилку экономии.</p></div>`;
+  } else {
+    h += `<div class="sec-row"><h2 class="sec">Остывают</h2><span class="sec-note">${list.length} · ${fmt(Math.round(pendingSum))} ${cur}</span></div><div class="stack">`;
+    h += list.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(x => {
+      const waitMs = 24 * 3600 * 1000 - (now - (Number(x.ts) || now));
+      const ready = waitMs <= 0;
+      const hrs = Math.max(0, Math.floor(waitMs / 3600000)), mins = Math.max(0, Math.floor((waitMs % 3600000) / 60000));
+      const status = ready ? '✓ 24ч прошло — решение трезвое' : `остывает · ещё ${hrs}ч ${mins}м`;
+      return `<div class="cd-card"><div class="cd-top"><div><div class="cd-name">${esc(x.name)}</div>${x.note ? `<div class="cd-meta">${esc(x.note)}</div>` : ''}</div><div class="cd-amt">${fmt(Math.round(x.amount))} ${cur}</div></div><div class="cd-meta${ready ? ' ready' : ''}">${esc(status)}</div><div class="cd-acts"><button type="button" class="btn" data-action="cd-drop" data-id="${esc(x.id)}">Передумал ✓</button><button type="button" class="btn${ready ? ' money' : ''}" data-action="cd-buy" data-id="${esc(x.id)}">${ready ? 'Купил' : 'Купить сразу'}</button></div></div>`;
+    }).join('') + `</div>`;
+  }
+  el.innerHTML = h;
+}
+
+async function openQuickSpend(key) {
+  const p = MONEY_QUICK_PRESETS.find(x => x.k === key);
+  if (!p) return;
+  if (p.instant) {
+    const d = today(), mk = monthKey(d), now = Date.now();
+    const rec = { id: rid(), date: d, time: hhmm(new Date()), name: p.name, amount: p.amount, cat: p.cat, kind: p.kind, acc: 'tbank', ts: now, src: 'quick:1tap' };
+    const ok = await writeMonth(mk, items => items.concat([rec]), `Быстро: ${p.name} ${p.amount} ₽`);
+    if (ok) toast(`✓ ${p.name} −${fmt(p.amount)} ${curSym()}`);
+    return;
+  }
+  S.cur = { type: 'mq', p };
+  const presets = (p.presets || [300, 500, 1000, 2000]).map(v => `<button type="button" data-action="mq-preset" data-v="${v}">${fmt(v)}</button>`).join('');
+  openSheet(`<h2 class="sh-title">${p.ic} ${esc(p.label)}</h2>
+    <p class="sh-meta">${esc(p.cat)} · карта Т-Банк</p>
+    <input id="mq-amt" class="mq-amt-in" type="text" inputmode="decimal" placeholder="0" aria-label="Сумма" style="width:100%;margin-top:10px">
+    <div class="mq-presets">${presets}</div>
+    <label class="fld" for="mq-note" style="margin-top:10px">Уточнение (необязательно)</label>
+    <input id="mq-note" type="text" placeholder="${p.allowCool ? 'что именно берёшь?' : 'комментарий'}" style="width:100%">
+    <div class="sh-acts${p.allowCool ? ' two' : ''}">
+      <button type="button" class="btn money block" data-action="mq-save">Записать</button>
+      ${p.allowCool ? `<button type="button" class="btn block" data-action="mq-cool">Подумать 24ч</button>` : ''}
+    </div>`);
+  setTimeout(() => { const inp = $('#mq-amt'); if (inp) inp.focus(); }, 120);
+}
+
+async function saveQuickSpend(asCooldown) {
+  if (!S.cur || S.cur.type !== 'mq') return;
+  const p = S.cur.p;
+  const raw = ($('#mq-amt')?.value || '').replace(/\s+/g, '').replace(',', '.');
+  const amt = Math.round(Number(raw) * 100) / 100;
+  const note = ($('#mq-note')?.value || '').trim();
+  if (!(amt > 0)) { toast('Введи сумму'); return; }
+  if (asCooldown) {
+    const title = note || p.name;
+    const ok = await writeConfig(c => {
+      c.money = c.money || {};
+      c.money.cooldown = Array.isArray(c.money.cooldown) ? c.money.cooldown : [];
+      c.money.cooldown.push({ id: rid(), name: title, amount: amt, cat: p.cat, ts: Date.now(), note: note ? p.name : '' });
+    }, `Подумать 24ч: ${title} (${amt} ₽)`);
+    if (ok) { closeSheet(); setMoneySubtab('cool'); toast(`⏳ Отложено на 24ч: ${fmt(amt)} ${curSym()}`); }
+    return;
+  }
+  const d = today(), mk = monthKey(d), now = Date.now();
+  const rec = {
+    id: rid(), date: d, time: hhmm(new Date()),
+    name: note ? `${p.name}: ${note}` : p.name,
+    amount: amt, cat: p.cat, kind: p.kind,
+    ...(p.dir ? { dir: p.dir } : {}),
+    acc: 'tbank', ts: now, src: 'quick:chip',
+  };
+  const ok = await writeMonth(mk, items => items.concat([rec]), `Быстро: ${rec.name} ${amt} ₽`);
+  if (ok) { closeSheet(); toast(`✓ ${rec.name} · ${fmt(amt)} ${curSym()}`); }
+}
+
+function openCooldownAdd() {
+  S.cur = { type: 'cd-add' };
+  openSheet(`<h2 class="sh-title">Отложить покупку на 24ч</h2>
+    <label class="fld" for="cd-name">Что хочешь купить</label>
+    <input id="cd-name" type="text" placeholder="Например: наушники на Ozon" style="width:100%">
+    <label class="fld" for="cd-amt" style="margin-top:10px">Цена (${esc(curSym())})</label>
+    <input id="cd-amt" type="text" inputmode="decimal" placeholder="2500" style="width:100%">
+    <label class="fld" for="cd-note" style="margin-top:10px">Зачем / ссылка (необязательно)</label>
+    <input id="cd-note" type="text" placeholder="если через сутки всё ещё надо — беру" style="width:100%">
+    <div class="sh-acts"><button type="button" class="btn money block" data-action="cd-save">Поставить таймер 24ч</button></div>`);
+  setTimeout(() => { const inp = $('#cd-name'); if (inp) inp.focus(); }, 120);
+}
+
+async function saveCooldownAdd() {
+  const name = ($('#cd-name')?.value || '').trim();
+  const amt = Math.round(Number(($('#cd-amt')?.value || '').replace(/\s+/g, '').replace(',', '.')) * 100) / 100;
+  const note = ($('#cd-note')?.value || '').trim();
+  if (!name || !(amt > 0)) { toast('Укажи название и цену'); return; }
+  const ok = await writeConfig(c => {
+    c.money = c.money || {};
+    c.money.cooldown = Array.isArray(c.money.cooldown) ? c.money.cooldown : [];
+    c.money.cooldown.push({ id: rid(), name, amount: amt, cat: 'Маркетплейсы', ts: Date.now(), note });
+  }, `Подумать 24ч: ${name} (${amt} ₽)`);
+  if (ok) { closeSheet(); toast(`⏳ Таймер 24ч запущен: ${name}`); }
+}
+
+async function cooldownBuy(id) {
+  const item = cooldownList().find(x => x.id === id);
+  if (!item) return;
+  const d = today(), mk = monthKey(d);
+  const rec = { id: rid(), date: d, time: hhmm(new Date()), name: item.name, amount: Number(item.amount), cat: item.cat || 'Маркетплейсы', kind: 'spend', acc: 'tbank', ts: Date.now(), src: 'quick:cooldown' };
+  const ok1 = await writeMonth(mk, items => items.concat([rec]), `Куплено после 24ч: ${item.name} ${item.amount} ₽`);
+  if (!ok1) return;
+  await writeConfig(c => {
+    c.money = c.money || {};
+    c.money.cooldown = (c.money.cooldown || []).filter(x => x.id !== id);
+  }, `Убрано из 24ч (куплено): ${item.name}`);
+  toast(`✓ Записано в траты: ${item.name} (${fmt(item.amount)} ${curSym()})`);
+}
+
+async function cooldownDrop(id) {
+  const item = cooldownList().find(x => x.id === id);
+  if (!item) return;
+  const amt = Number(item.amount) || 0;
+  const ok = await writeConfig(c => {
+    c.money = c.money || {};
+    c.money.cooldown = (c.money.cooldown || []).filter(x => x.id !== id);
+    c.money.savedImpulse = Math.round((Number(c.money.savedImpulse || 0) + amt) * 100) / 100;
+  }, `Передумал (сэкономлено +${amt} ₽): ${item.name}`);
+  if (ok) toast(`💪 Сэкономлено +${fmt(Math.round(amt))} ${curSym()}!`);
+}
+
 function renderMoney() {
   ensurePeriod();
   $('#m-label').textContent = periodLabel(S.period);
@@ -4679,14 +4864,17 @@ function renderMoney() {
     const opts = [1, 5, 10, 15, 20, 21, 25]; if (!opts.includes(P)) opts.push(P);
     perSel.innerHTML = opts.sort((a, b) => a - b).map(v => `<option value="${v}"${v === P ? ' selected' : ''}>${v === 1 ? 'с 1-го числа' : `с ${v}-го`}</option>`).join('');
   }
-  const sm = $('#money-summary'), ls = $('#money-list'), ib = $('#money-inbox');
+  const sm = $('#money-summary'), ls = $('#money-list'), ib = $('#money-inbox'), rc = $('#money-recent');
   $('#money-accounts').innerHTML = S.ready && S.config ? accountsHtml() : '';
+  renderMoneyQuick();
+  renderMoneySubtabs();
+  renderMoneyCooldown();
   const mp = $('#money-plan'); if (mp) mp.innerHTML = moneyPlanHtml();
   const mg = $('#money-goals'); if (mg) mg.innerHTML = goalsBlockHtml();
   renderDayChip();
   ib.innerHTML = S.inbox.length ? `<div class="inbox">Фото ждут разбора: <b>${S.inbox.length}</b></div>` : '';
   const loaded = periodMonths(S.period).every(mk => S.money[mk]);
-  if (!loaded) { sm.innerHTML = S.ready ? '<p class="loading"><span class="spin" aria-hidden="true"></span>Загружаю…</p>' : bannerHtml(); ls.innerHTML = ''; return; }
+  if (!loaded) { sm.innerHTML = S.ready ? '<p class="loading"><span class="spin" aria-hidden="true"></span>Загружаю…</p>' : bannerHtml(); ls.innerHTML = ''; if (rc) rc.innerHTML = ''; return; }
   const items = periodItems(S.period);
   const cur = curSym();
   const sum = f => items.filter(f).reduce((a, x) => a + (Number(x.amount) || 0), 0);
@@ -4755,6 +4943,16 @@ function renderMoney() {
   };
   ls.innerHTML = '<h2 class="sec">Записи</h2>' + dates.slice(0, 3).map(dayBlock).join('')
     + (dates.length > 3 ? `<details class="fold" data-k="m-all"${openAttr('m-all')}><summary><span>Ранее</span><span class="sec-note">${dates.length - 3} ${plural(dates.length - 3, 'день', 'дня', 'дней')}</span></summary>${dates.slice(3).map(dayBlock).join('')}</details>` : '');
+  if (rc) {
+    const soonRegs = regulars().filter(r => { const nd = nextDue(r); return nd && !regularPaid(r) && daysBetween(t, nd) <= 5; });
+    const soonHtml = soonRegs.length
+      ? `<div class="sec-row"><h2 class="sec">Скоро к оплате</h2><span class="sec-note">${soonRegs.length}</span></div><div class="stack">${soonRegs.map(r => {
+          const nd = nextDue(r), dl = daysBetween(t, nd);
+          const w = dl === 0 ? 'сегодня' : dl === 1 ? 'завтра' : `${dm(nd)} · через ${dl} ${plural(dl, 'день', 'дня', 'дней')}`;
+          return `<button type="button" class="reg" data-action="reg" data-id="${esc(r.id)}"><span class="rn">${esc(r.name)}</span><span class="ra">${fmt(r.amount)} ${esc(cur)}</span><span class="rw">${esc(w)}</span></button>`;
+        }).join('')}</div>` : '';
+    rc.innerHTML = soonHtml + (dates.length ? '<h2 class="sec">Последние записи</h2>' + dates.slice(0, 2).map(dayBlock).join('') : '');
+  }
 }
 
 /* ---------- for Claude: requests and ideas ---------- */
@@ -7433,6 +7631,17 @@ document.addEventListener('click', async ev => {
     case 'lim': await openLimits(); break;
     case 'lim-suggest': limSuggestFill(); break;
     case 'lim-save': busy(b, true); await limitsSave(); busy(b, false); break;
+    case 'm-sub': setMoneySubtab(b.dataset.k); break;
+    case 'mq-pick': busy(b, true); await openQuickSpend(b.dataset.k); busy(b, false); break;
+    case 'mq-photo': { const inp = $('#m-photo'); if (inp) inp.click(); break; }
+    case 'mq-text': { const f = $('#money-add'); if (f) { f.hidden = !f.hidden; renderMoneyQuick(); if (!f.hidden) { const ta = $('#m-text'); if (ta) ta.focus(); } } break; }
+    case 'mq-preset': { const inp = $('#mq-amt'); if (inp) { inp.value = b.dataset.v || ''; inp.focus(); } break; }
+    case 'mq-save': busy(b, true); await saveQuickSpend(false); busy(b, false); break;
+    case 'mq-cool': busy(b, true); await saveQuickSpend(true); busy(b, false); break;
+    case 'cd-add': openCooldownAdd(); break;
+    case 'cd-save': busy(b, true); await saveCooldownAdd(); busy(b, false); break;
+    case 'cd-buy': busy(b, true); await cooldownBuy(b.dataset.id); busy(b, false); break;
+    case 'cd-drop': busy(b, true); await cooldownDrop(b.dataset.id); busy(b, false); break;
     case 'rec': openRecurring(); break;
     case 'rec-add': { const o = (S.recur || recurringGuess()).find(x => x.k === b.dataset.k); if (o) openRegular(null, { name: o.name, amount: o.amount, day: o.day, cat: cats().includes(o.cat) ? o.cat : otherCat(), match: [o.k] }); break; }
     case 'rec-no': busy(b, true); await recurringNo(b.dataset.k); busy(b, false); break;
@@ -8075,7 +8284,7 @@ $('#money-add').addEventListener('submit', async ev => {
   }
   const now = Date.now();
   const recs = res.items.map((x, k) => {
-    const r = { id: rid(), date, name: x.name, amount: x.amount, kind, ts: now + k };
+    const r = { id: rid(), date, time: hhmm(new Date()), name: x.name, amount: x.amount, kind, acc: 'tbank', ts: now + k };
     if (kind === 'spend') { const c = categorize(x.name); r.cat = c.cat; if (!c.known) r.auto = true; }
     else { r.cat = catsFor(kind)[0]; if (kind === 'transfer') r.dir = 'out'; }
     return r;
