@@ -1163,6 +1163,8 @@ details.fold.sub>:not(summary){margin-inline:8px}
 .sheet-panel.chat-mode #shop-form{padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 .sheet-panel.chat-mode .sheet-top{margin-bottom:0;min-height:26px;padding-top:8px;padding-bottom:2px}
 .cl-head{display:flex;align-items:center;gap:10px;margin:0 0 6px;padding-right:44px}
+.cl-ref{margin-left:auto}
+.cl-ref.busy svg{animation:spin .8s linear infinite}
 .cl-head .cf-dot{width:34px;height:34px;border-radius:12px}
 .cl-head .cf-dot svg{width:20px;height:20px}
 .cl-hn{display:grid;line-height:1.2}.cl-hn b{font-size:17px}.cl-hn small{font-size:12px;color:var(--muted)}
@@ -2589,7 +2591,7 @@ body[data-tab="deals"]{--accent:#2563EB}
     </button>
   </div>
 </nav>
-<button type="button" class="claude-fab" id="claude-fab" data-action="req" aria-label="Claude: запросы, идеи и ответы" hidden>
+<button type="button" class="claude-fab" id="claude-fab" data-action="req" aria-label="Чат: запросы, идеи и ответы" hidden>
   <svg class="cf-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.5 4.6 2.4 6.5 7 7-4.6.5-6.5 2.4-7 7-.5-4.6-2.4-6.5-7-7 4.6-.5 6.5-2.4 7-7z" fill="currentColor"/><path d="M19 15.5c.2 1.7.9 2.4 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.1 2.3-.8 2.5-2.5z" fill="currentColor" opacity=".8"/></svg>
   <span class="cf-count" id="req-count" hidden></span>
 </button>
@@ -2607,6 +2609,6 @@ body[data-tab="deals"]{--accent:#2563EB}
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261230d"></script>
+<script src="app.js?v=20261230e"></script>
 </body>
 </html>

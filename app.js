@@ -94,6 +94,35 @@ const GH = {
     saveDocs();
     return JSON.parse(text);
   },
+  // Мгновенная проверка нового коммита ветки (40 байт, 304 = 0 расхода лимита, без 60-секундного кэша /contents/)
+  async headSha(force) {
+    const branch = this.branch || 'main';
+    const extra = { 'Accept': 'application/vnd.github.sha' };
+    if (!force && this.headEtag) extra['If-None-Match'] = this.headEtag;
+    const r = await this.req('GET', `${this.base()}/commits/${encodeURIComponent(branch)}`, null, extra);
+    if (r.status === 304) return { changed: false, sha: this.headCommit || '' };
+    if (!r.ok) throw this.fail(r);
+    const sha = (await r.text()).trim();
+    const et = r.headers.get('ETag') || '';
+    const changed = !!(sha && sha !== this.headCommit);
+    this.headEtag = et; this.headCommit = sha;
+    return { changed, sha };
+  },
+  // Чтение JSON строго с конкретного коммита (ref=SHA обходит кэш /contents/ и iOS Safari)
+  async getJSONAt(path, ref) {
+    const q = ref ? `?ref=${encodeURIComponent(ref)}` : `?_=${Date.now()}`;
+    const r = await this.req('GET', this.url(path) + q);
+    if (r.status === 404) return null;
+    if (!r.ok) throw this.fail(r);
+    const j = await r.json();
+    const text = b64dec(j.content || '');
+    if (!ref || ref === this.headCommit) {
+      this.sha[path] = j.sha;
+      this.docs[path] = { etag: r.headers.get('ETag') || '', sha: j.sha, text };
+      saveDocs();
+    }
+    return JSON.parse(text);
+  },
   async putRaw(path, b64, message, sha) {
     const body = { message, content: b64 };
     if (sha) body.sha = sha;
@@ -603,22 +632,14 @@ function openAutoSetup() {
     <h3 class="sec" id="share-setup">5. Видео из Instagram — через «Поделиться»</h3>
     <ol class="ing">
       <li>Нужен ключ из п. 1 (<span class="mono">journal-shortcut</span>, только Issues). Нет ключа — сделай: ${copyRow('Ссылка', 'https://github.com/settings/personal-access-tokens/new', 'github.com → новый ключ')}</li>
-      <li>Команды → <b>+</b> вверху справа. Нажми на название вверху → «Переименовать» → <b>Claude</b>.</li>
+      <li>Команды → <b>+</b> вверху справа. Нажми на название вверху → «Переименовать» → <b>В чат</b>.</li>
       <li>Внизу ⓘ → включи «Показывать в меню „Поделиться“» → Готово. Вверху появится «Получать … из Поделиться»: нажми на первое синее слово → оставь <b>URL</b> и <b>Текст</b>.</li>
       <li>Поиск действий внизу → <b>Получить содержимое URL</b>. Нажми синее «URL» и вставь: ${copyRow('URL', url)}</li>
       <li>Нажми стрелку › у действия: Метод — <b>POST</b>. Заголовки → «Добавить новый заголовок»: ${copyRow('Authorization', 'Bearer ', 'Bearer ␣ + ключ')}${copyRow('Accept', 'application/vnd.github+json')}</li>
       <li>«Текст запроса» — <b>JSON</b> → «Добавить новое поле» → Текст: ${copyRow('title', IDEA_TITLE)} Ещё поле → Текст: ключ <b>body</b>, значение — нажми и выбери переменную <b>Входные данные команды</b>.</li>
-      <li>Пользоваться: в Instagram у рилса — самолётик → «Поделиться в…» / «Ещё» → <b>Claude</b>. Через 1–2 минуты кадры, подпись и речь будут в «Связи с Claude».</li>
+      <li>Пользоваться: в Instagram у рилса — самолётик → «Поделиться в…» / «Ещё» → <b>В чат</b>. Через 1–2 минуты кадры, подпись и речь появятся в чате журнала.</li>
     </ol>
     <p class="note">Ключ в Команде — только на Issues: к файлам журнала у неё доступа нет. Команду никому не пересылай.</p>
-    ${(() => { const c = (S.config || {}).claude || {}; if (!c.fireUrl) return ''; return `<h3 class="sec" id="claude-now-setup">6. «Разобрать сейчас» — позвать Claude без расписания</h3>
-    <ol class="ing">
-      <li>В Safari: ${copyRow('Ссылка', 'https://claude.ai/code/routines', 'claude.ai/code/routines')} → «${esc(c.routine || 'Журнал: входящие')}» → ⋯ → <b>Edit</b> → <b>Add another trigger</b> → <b>API</b> → Save → <b>Generate token</b>. Скопируй токен — он показывается один раз.</li>
-      <li>Команды → <b>+</b> → назови ${copyRow('Имя', c.shortcut || 'Claude разбор')}</li>
-      <li>Действие «Получить содержимое URL»: ${copyRow('URL', c.fireUrl)} Метод <b>POST</b>. Заголовки: ${copyRow('Authorization', 'Bearer ', 'Bearer ␣ + токен из п. 1')}${copyRow('anthropic-beta', 'experimental-cc-routine-2026-04-01')}${copyRow('anthropic-version', '2023-06-01')} Тело запроса — <b>JSON</b>, поле Текст: ${copyRow('text', 'Запуск с телефона')}</li>
-      <li>Готово. Кнопка «Разобрать сейчас» в «Связи с Claude» запускает эту Команду; через 2–5 минут ответы появятся в чате.</li>
-    </ol>
-    <p class="note">Токен умеет только запускать эту задачу — больше ничего. Если утечёт: там же Regenerate. Запуск по кнопке тратит лимит подписки так же, как обычный разговор.</p>`; })()}
     <h3 class="sec">Проверить, как журнал поймёт текст</h3>
     <textarea id="aq-text" rows="3" placeholder="Вставь сюда SMS банка"></textarea>
     <div class="sh-acts"><button type="button" class="btn block" data-action="auto-test">Проверить</button></div>
@@ -630,7 +651,7 @@ function autoTest() {
   if (!t) { out.innerHTML = ''; return; }
   const r = parseQuick(t, Date.now());
   if (r.ignore) { out.innerHTML = `<p class="note">${r.ignore === 'code' ? 'Это код подтверждения — журнал его пропустит и ничего не запишет.' : 'Это отказ по операции — записывать нечего.'}</p>`; return; }
-  if (!r.recs || !r.recs.length) { out.innerHTML = '<p class="err">Не понял. Такой текст журнал отложит для Claude.</p>'; return; }
+  if (!r.recs || !r.recs.length) { out.innerHTML = '<p class="err">Не понял. Такой текст журнал отложит на разбор.</p>'; return; }
   out.innerHTML = `<div class="kv">${r.recs.map(x => `<span>${esc(x.name)}<br><small class="m">${esc(KIND_NAMES[x.kind] || '')} · ${esc(x.cat || '')}${x.acc ? ' · ' + esc(bankName(x.acc)) : ' · банк не определён'}</small></span><span class="v">${fmt(x.amount)}</span>`).join('')}${r.bal ? `<span>Остаток ${esc(bankName(r.bal.bank))}</span><span class="v">${fmt(r.bal.value)}</span>` : ''}</div>`
     + (!r.bal && looksLikeBankSms(t) ? '<p class="note">Остаток не обновится — впиши 4 последние цифры карты в «Доступно на картах».</p>' : '');
 }
@@ -685,7 +706,7 @@ async function processQuick() {
     if (added) bits.push(`+${added} ${plural(added, 'запись', 'записи', 'записей')}${sum ? ' · ' + fmt(sum) + ' ' + curSym() : ''}`);
     if (merged) bits.push(`${merged} уже было — дополнил`);
     if (upd.length) bits.push('остаток обновлён');
-    if (keep.length) bits.push(`${keep.length} не понял — разберёт Claude`);
+    if (keep.length) bits.push(`${keep.length} не понял — уйдёт на разбор`);
     if (bits.length) toast('Автозапись: ' + bits.join(', '));
   } catch (e) { console.warn(e); }
   finally { S.quickBusy = false; }
@@ -797,7 +818,6 @@ async function loadAll(quiet) {
     setSync(queueNote() || syncLabel());
     if (!$('#tab-lessons').hidden) { S.notes = S.notes || null; loadNotes(true); }
     processQuick();
-    usageLoad().then(() => { if (!$('#tab-plan').hidden) { const tk = document.getElementById('cu-today'); if (tk) tk.outerHTML = cuTodayHtml(); } });
     loadNews().then(() => { if (newsUnseen().length && !$('#tab-plan').hidden) renderTab('plan'); });
     checkNotesPushed();
     loadNotesDays();
@@ -1757,7 +1777,7 @@ function calcStats(sport) {
 function isReady() { return S.ready && S.config && S.config.study && (S.config || {}).sport; }
 function bannerHtml() {
   if (!S.ready) return '<p class="loading"><span class="spin" aria-hidden="true"></span>Загружаю журнал…</p>';
-  return '<div class="callout">Журнал ещё не настроен: в репозитории нет расписания (config.json). Попроси Claude заполнить его.</div>';
+  return '<div class="callout">Журнал ещё не настроен: в репозитории нет расписания (config.json). Настрой его через чат журнала.</div>';
 }
 // Рисуем только открытую вкладку, остальные — при переходе на них.
 const RENDER = { plan: () => renderPlan(), cal: () => renderCal(), deals: () => renderDeals(), lessons: () => renderLessons(), sport: () => renderSportTab(), food: () => renderFood(), money: () => renderMoney() };
@@ -3091,7 +3111,7 @@ async function openReview(type, from) {
   const seg = `<div class="seg" role="group" aria-label="Период">${Object.keys(REV_T).map(k => `<button type="button" data-action="rev-type" data-type="${k}" aria-pressed="${k === type}">${REV_T[k]}</button>`).join('')}</div>`;
   const nav = `<div class="cal-bar rev-nav"><button type="button" class="btn sm" data-action="rev-prev" aria-label="Раньше">‹</button><b>${esc(revLabel(type, r))}</b><button type="button" class="btn sm" data-action="rev-next" aria-label="Позже"${r.from > today() ? ' disabled' : ''}>›</button></div>`;
   const draw = loading => openSheet(`<h2 class="sh-title">Итоги</h2>${seg}${nav}
-    ${cv ? `<div class="rev-claude"><div class="rev-h"><span class="cf-dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5c.5 4.6 2.4 6.5 7 7-4.6.5-6.5 2.4-7 7-.5-4.6-2.4-6.5-7-7 4.6-.5 6.5-2.4 7-7z" fill="currentColor"/></svg></span>Разбор Claude</div><div class="md">${renderMd(cv.text || '')}</div>${cv.focus ? `<div class="rev-focus"><b>Фокус на ${esc(REV_G[type] === 'года' ? 'следующий год' : REV_G[type] === 'месяца' ? 'следующий месяц' : 'следующую неделю')}:</b> ${esc(cv.focus)}</div>` : ''}</div>` : (r.to < today() ? `<p class="note">Разбора Claude пока нет.</p>` : `<p class="note">Период ещё идёт.</p>`)}
+    ${cv ? `<div class="rev-claude"><div class="rev-h"><span class="cf-dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5c.5 4.6 2.4 6.5 7 7-4.6.5-6.5 2.4-7 7-.5-4.6-2.4-6.5-7-7 4.6-.5 6.5-2.4 7-7z" fill="currentColor"/></svg></span>Разбор ИИ</div><div class="md">${renderMd(cv.text || '')}</div>${cv.focus ? `<div class="rev-focus"><b>Фокус на ${esc(REV_G[type] === 'года' ? 'следующий год' : REV_G[type] === 'месяца' ? 'следующий месяц' : 'следующую неделю')}:</b> ${esc(cv.focus)}</div>` : ''}</div>` : (r.to < today() ? `<p class="note">Разбора пока нет.</p>` : `<p class="note">Период ещё идёт.</p>`)}
     <h3 class="sec">Цифры</h3>${loading ? '<p class="loading"><span class="spin" aria-hidden="true"></span>Считаю…</p>' : revStatsHtml(periodSummary(r.from, r.to))}`, true);
   draw(true);
   if (cv) { const seen = new Set(LS.get('bj-seen-rev') || []); if (!seen.has(cv.id)) { seen.add(cv.id); LS.set('bj-seen-rev', Array.from(seen)); renderPlan(); } }
@@ -4511,7 +4531,7 @@ function openNotesSetup() {
       <li>Repository → Repository settings → Ignored files: впиши <span class="mono">.obsidian/</span> и <span class="mono">.trash/</span> (настройки и корзину отправлять не нужно).</li>
       <li>Publish repository → имя <span class="mono">obsidian</span> → галочка <b>Keep this code private</b> → Publish.</li>
       <li>GitHub → Settings → Developer settings → Fine-grained tokens → <span class="mono">journal-phone</span> → Edit → Repository access → добавь <span class="mono">obsidian</span>. Права у ключа одни на все его репозитории.</li>
-      <li>Чтобы заметки видел Claude: github.com/settings/installations → Claude → Configure → добавь <span class="mono">obsidian</span>.</li>
+      <li>Убедись, что у ключа доступа открыт репозиторий <span class="mono">obsidian</span>.</li>
       <li>Ниже впиши <span class="mono">obsidian</span>, папку оставь пустой → Сохранить. После урока в GitHub Desktop: Commit to main → Push origin.</li>
     </ol>
     <label class="fld" for="nt-repo">Репозиторий с заметками</label><input id="nt-repo" autocapitalize="off" spellcheck="false" value="${esc(src.repo)}" placeholder="obsidian">
@@ -4586,7 +4606,7 @@ function renderMoney() {
       const k = kindOf(x);
       const amt = k === 'income' ? `<span class="ma in">+${fmt(x.amount)}</span>` : k === 'transfer' ? `<span class="ma tr">${x.dir === 'in' ? '← ' : '→ '}${fmt(x.amount)}</span>` : k === 'cash' ? `<span class="ma tr">нал. ${fmt(x.amount)}</span>` : `<span class="ma">${fmt(x.amount)}</span>`;
       const bank = bankName(x.acc);
-      const sub = (k === 'spend' ? (x.cat || otherCat()) : internal(x) ? 'Между своими счетами' : KIND_NAMES[k] + (x.cat && x.cat !== KIND_NAMES[k] ? ' · ' + x.cat : '')) + (bank ? ' · ' + bank : '') + (x.src === 'auto:sms' ? ' · из SMS' : '') + (x.auto ? ' · уточнит Claude' : '') + (x.group ? ' · ' + x.group : '');
+      const sub = (k === 'spend' ? (x.cat || otherCat()) : internal(x) ? 'Между своими счетами' : KIND_NAMES[k] + (x.cat && x.cat !== KIND_NAMES[k] ? ' · ' + x.cat : '')) + (bank ? ' · ' + bank : '') + (x.src === 'auto:sms' ? ' · из SMS' : '') + (x.auto ? ' · уточнится при разборе' : '') + (x.group ? ' · ' + x.group : '');
       return `<button type="button" class="mrow" data-action="mrow" data-id="${esc(x.id)}"><span class="mn">${esc(x.name)}</span><span class="mc">${esc(sub)}</span>${amt}</button>`;
     };
     const seen = new Set(); let body = '';
@@ -4622,7 +4642,7 @@ function renderClaudeBtn() {
   const n = unseenAnswers();
   c.textContent = n; c.hidden = !n;
   b.classList.toggle('has-new', n > 0);
-  b.setAttribute('aria-label', 'Claude: запросы, идеи и ответы' + (n ? ` — новых ответов: ${n}` : ''));
+  b.setAttribute('aria-label', 'Чат: запросы, идеи и ответы' + (n ? ` — новых ответов: ${n}` : ''));
   const sm = b.querySelector('small'); if (sm) sm.textContent = n ? (n === 1 ? 'есть ответ' : 'есть ответы') : 'запросы и идеи';
 }
 const byNewest = (a, b) => (b.ts || 0) - (a.ts || 0) || ((b.date || '') < (a.date || '') ? -1 : (b.date || '') > (a.date || '') ? 1 : 0);
@@ -5267,7 +5287,7 @@ async function openSport(id, keepScroll) {
     ${ses.replaced ? `<button type="button" class="btn block" data-action="sp-as-clear" data-id="${esc(i.id)}">Вернуть тренировку по программе</button>` : ''}
   </div></details>
   ${i.extra ? `<details class="more-box"><summary>Удалить добавленную тренировку</summary><div class="sh-acts" style="margin-top:0"><button type="button" class="btn danger block" data-action="sp-extra-del" data-id="${esc(i.id)}">Удалить</button></div></details>` : ''}
-  <p class="note"><button type="button" class="link-btn" data-action="ideas" data-area="sport">+ Идея по спорту для Claude</button></p>`;
+  <p class="note"><button type="button" class="link-btn" data-action="ideas" data-area="sport">+ Идея по спорту в чат</button></p>`;
   const taskCnt = eventsOn(i.eff).filter(o => !o.done).length;
   openSheet(`<div class="sp-sw-bar" role="tablist" aria-label="Тренировка или задачи дня"><button type="button" class="sp-sw-btn" role="tab" data-action="sp-pane" data-pane="wk" aria-selected="true">Тренировка</button><button type="button" class="sp-sw-btn" role="tab" data-action="sp-pane" data-pane="tasks" aria-selected="false">Задачи дня${taskCnt ? ` · ${taskCnt}` : ''}</button></div>
     <div class="sp-sw-vp" id="sp-sw-vp"><div class="sp-sw-track" id="sp-sw-track">
@@ -5758,7 +5778,7 @@ async function addFoodText(meal, text) {
   if (fresh.length || patch.length) ok = await writeRecipes(list => {
     fresh.forEach(r => { if (!list.some(y => y.id === r.id)) list.push(r); });
     patch.forEach(id => { const r = list.find(y => y.id === id); if (r && !r.kcal && !r.protein) dishNumsFor(r); });
-  }, `Еда: ${[...fresh.map(r => r.title), ...patch.map(id => (recipeById(id) || {}).title)].join(', ').slice(0, 60)}${fresh.some(r => r.est) ? ' (КБЖУ оценит Claude)' : ''}`);
+  }, `Еда: ${[...fresh.map(r => r.title), ...patch.map(id => (recipeById(id) || {}).title)].join(', ').slice(0, 60)}${fresh.some(r => r.est) ? ' (КБЖУ оценит ИИ)' : ''}`);
   if (ok) ok = await writeMeals(days => { const day = days[d] = days[d] || {}; const arr = day[meal] = Array.isArray(day[meal]) ? day[meal] : []; entries.forEach(e => arr.push(e)); stampMeal(day, meal); }, `Еда ${d}: ${MEAL_NAME[meal]} — ${it.map(x => x.name).join(', ').slice(0, 60)}`);
   if (ok) toast(`${MEAL_NAME[meal]}: ${it.map(x => x.name).join(', ')}`.slice(0, 90));
   return ok;
@@ -5773,7 +5793,7 @@ function openPortion(meal, idx) {
     <span class="fld">Сколько съел</span>
     <div class="chips">${[0.5, 1, 1.5, 2, 3].map(x => `<button type="button" class="chip-btn" data-action="portion-x" data-x="${x}" aria-pressed="${!o.g && (Number(o.x) || 1) === x}">${x === 0.5 ? '½' : x === 1.5 ? '1½' : x} порц.</button>`).join('')}</div>
     ${n && n.g ? `<label class="fld" for="pt-g">Или граммы</label><div class="form-row"><input id="pt-g" type="number" inputmode="numeric" min="1" max="3000" value="${o.g || ''}" placeholder="${Math.round(n.g)}"><button type="button" class="btn" data-action="portion-g">Сохранить</button></div>` : ''}
-    ${n ? `<p class="note">${n.src === 'table' ? 'КБЖУ — по таблице продуктов, примерно.' : n.src === 'off' ? 'КБЖУ — с упаковки (Open Food Facts).' : n.src === 'manual' ? 'КБЖУ — с упаковки.' : 'КБЖУ — оценка Claude, примерно.'} Порцию по умолчанию можно поменять в самом блюде.</p>` : '<p class="note">КБЖУ пока нет — оценю при разборе.</p>'}
+    ${n ? `<p class="note">${n.src === 'table' ? 'КБЖУ — по таблице продуктов, примерно.' : n.src === 'off' ? 'КБЖУ — с упаковки (Open Food Facts).' : n.src === 'manual' ? 'КБЖУ — с упаковки.' : 'КБЖУ — оценка ИИ, примерно.'} Порцию по умолчанию можно поменять в самом блюде.</p>` : '<p class="note">КБЖУ пока нет — оценю при разборе.</p>'}
     <div class="sh-acts"><button type="button" class="btn block" data-action="recipe" data-id="${esc(r.id)}">Открыть блюдо</button></div>`);
 }
 async function portionSave(patch) {
@@ -6119,7 +6139,7 @@ function openRecipe(id) {
     ${Array.isArray(r.meals) && r.meals.length ? `<p class="sh-meta">${esc(r.meals.map(k => MEAL_NAME[k] || k).join(', '))}</p>` : ''}
     ${r.video ? `<div class="ex-media rc-vid" id="rc-vid">${r.videoPoster ? `<img data-gh="${esc(r.videoPoster)}" alt="">` : ''}<button type="button" class="rc-play" data-action="rc-play">${ico('play')}<span>Видео рецепта${r.videoDur ? ' · ' + (r.videoDur >= 60 ? Math.floor(r.videoDur / 60) + ' мин ' + pad(r.videoDur % 60) + ' с' : r.videoDur + ' с') : ''}</span></button></div>` : safeUrl(r.link) && !r.videoErr ? '<p class="note">Видео из источника подтянется после ближайшего разбора.</p>' : ''}
     ${photos.length ? `<div class="rc-photos">${photos.map(p => `<img data-gh="${esc(p)}" alt="">`).join('')}</div>` : ''}
-    ${macro.length ? `<div class="macro">${macro.map(m => `<span class="chip">${esc(m)}</span>`).join('')}</div>${nn ? `<p class="note">КБЖУ на порцию — ${nn.src === 'table' ? 'по таблице продуктов' : nn.src === 'off' ? 'с упаковки (Open Food Facts)' : nn.src === 'manual' ? 'вписано вручную' : 'оценка Claude'}, примерно. Поправить — «Изменить» внизу.</p>` : ''}` : ''}
+    ${macro.length ? `<div class="macro">${macro.map(m => `<span class="chip">${esc(m)}</span>`).join('')}</div>${nn ? `<p class="note">КБЖУ на порцию — ${nn.src === 'table' ? 'по таблице продуктов' : nn.src === 'off' ? 'с упаковки (Open Food Facts)' : nn.src === 'manual' ? 'вписано вручную' : 'оценка ИИ'}, примерно. Поправить — «Изменить» внизу.</p>` : ''}` : ''}
     ${r.est && !nn ? '<div class="callout">КБЖУ нет в таблице — оценю при разборе. Знаешь цифры — впиши в «Изменить».</div>' : ''}
     ${r.draft ? '<div class="callout">Ждёт разбора: ингредиенты и шаги заполню, когда позовёшь.</div>' : ''}
     ${isSimple(r) && !r.draft ? `<div class="callout">Без рецепта — только название.</div><div class="sh-acts"><button type="button" class="btn block" data-action="rc-attach" data-id="${esc(r.id)}">Добавить рецепт: фото, видео, текст</button></div>` : ''}
@@ -6489,7 +6509,7 @@ function exListHtml() {
     const l = exFiltered();
     return l.length ? `<div class="stack">${l.map(exRow).join('')}</div>` : '<p class="note">Ничего не нашлось.</p>';
   }
-  if (!exItems().length) return '<p class="note">База пока пустая — шли ролики через «Поделиться» → Claude.</p>';
+  if (!exItems().length) return '<p class="note">База пока пустая — шли ролики через «Поделиться» или в чат.</p>';
   const cats = ((S.ex || {}).cats || []).filter(c => exItems().some(x => x.cat === c.id) || exCx().some(x => x.cat === c.id));
   return cats.map(c => {
     const its = exItems().filter(x => x.cat === c.id), cxs = exCx().filter(x => x.cat === c.id), k = 'sp-cat-' + c.id;
@@ -6507,7 +6527,7 @@ function renderExGrid(pick) {
   const its = cat === 'cx' ? [] : exItems().filter(x => (cat === 'all' || x.cat === cat || (cat === 'prog' && exInProgram(x).length)) &&
     (!q || exNorm([x.name, (x.aka || []).join(' '), exCatName(x.cat), x.eq, (x.how || []).join(' ')].join(' ')).includes(q)));
   const html = cxs.map(cxCard).join('') + its.map(it => exCard(it, pick ? 'pick' : tg ? (inCx.has(it.name) ? 'in' : 'add') : '')).join('');
-  g.innerHTML = html || `<p class="note">${exItems().length ? 'Ничего не нашлось.' : 'База пока пустая — шли ролики через «Поделиться» → Claude.'}</p>`;
+  g.innerHTML = html || `<p class="note">${exItems().length ? 'Ничего не нашлось.' : 'База пока пустая — шли ролики через «Поделиться» или в чат.'}</p>`;
   hydrateImages(g);
 }
 // Спорт: три раздела сверху — тренировки недели, база упражнений (узнавать по картинке), прогресс
@@ -6519,7 +6539,7 @@ function renderSportTab() {
   const seg = S.spSeg;
   const head = `<div class="seg sp-seg" role="group" aria-label="Спорт">${SP_SEG.map(([k, l]) => `<button type="button" data-action="sp-seg" data-seg="${k}" aria-pressed="${k === seg}">${l}</button>`).join('')}</div>`;
   const body = seg === 'ex' ? spExHtml('ex') : seg === 'prog' ? spProgHtml() : spTrainHtml();
-  box.innerHTML = head + body + `<p class="note sp-foot"><button type="button" class="link-btn" data-action="ideas" data-area="sport">+ Идея или ролик для Claude</button></p>`;
+  box.innerHTML = head + body + `<p class="note sp-foot"><button type="button" class="link-btn" data-action="ideas" data-area="sport">+ Идея или ролик в чат</button></p>`;
   if (seg === 'ex') renderExGrid();
   hydrateImages(box);
 }
@@ -7234,7 +7254,13 @@ document.addEventListener('click', async ev => {
     case 'shop-menu': shopFromMenu(); break;
     case 'msg-area': if (S.cur && S.cur.type === 'req') { const was = S.cur.area; S.cur.area = b.dataset.area; if ((was === 'books') !== (S.cur.area === 'books')) { S.cur.draft = ($('#msg-text') || {}).value || ''; openRequests('new', true); } else document.querySelectorAll('[data-action="msg-area"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.area === S.cur.area))); } break;
     case 'msg-send': await sendMsg(b); break;
-    case 'menu': openMenu(); usageLoad(); break;
+    case 'menu': openMenu(); break;
+    case 'cl-refresh': {
+      b.classList.add('busy');
+      await chatPollNow(true);
+      b.classList.remove('busy');
+      break;
+    }
     case 'cu-cal': openUsageCal(); break;
     case 'cu-cal-save': {
       const ps = numOrNull(($('#cu-ps') || {}).value), pw = numOrNull(($('#cu-pw') || {}).value);
@@ -7245,7 +7271,7 @@ document.addEventListener('click', async ev => {
       if (ok(ps) && !s5) { toast('За последние 5 часов журнал ничего не записал — сессию сверим позже'); if (!ok(pw)) break; }
       if (ok(pw) && !wk) { toast('За неделю расход ещё не записан — сверим позже'); if (!ok(ps) || !s5) break; }
       busy(b, true);
-      if (await writeConfig(c => { c.claude = c.claude || {}; if (ok(ps) && s5) c.claude.sessionMax = Math.round(s5 / (ps / 100)); if (ok(pw) && wk) c.claude.weekMax = Math.round(wk / (pw / 100)); c.claude.calAt = today(); if (rd != null && rd !== '') c.claude.weekReset = { dow: Number(rd), hm: rt }; }, `Расход Claude: сверка — ${[ok(ps) ? 'сессия ' + ps + '%' : '', ok(pw) ? 'неделя ' + pw + '%' : ''].filter(Boolean).join(', ')}`)) { toast('Сверил: полоски — доля от лимитов аккаунта'); openMenu(); usageLoad(); }
+      if (await writeConfig(c => { c.claude = c.claude || {}; if (ok(ps) && s5) c.claude.sessionMax = Math.round(s5 / (ps / 100)); if (ok(pw) && wk) c.claude.weekMax = Math.round(wk / (pw / 100)); c.claude.calAt = today(); if (rd != null && rd !== '') c.claude.weekReset = { dow: Number(rd), hm: rt }; }, `Расход ИИ: сверка — ${[ok(ps) ? 'сессия ' + ps + '%' : '', ok(pw) ? 'неделя ' + pw + '%' : ''].filter(Boolean).join(', ')}`)) { toast('Сверил: полоски — доля от лимитов аккаунта'); openMenu(); }
       busy(b, false); break;
     }
     case 'ready': openReadiness(); break;
@@ -7299,8 +7325,8 @@ document.addEventListener('click', async ev => {
       const c = (($('#upd-c-' + CSS.escape(id)) || {}).value || '').trim();
       const text = `УПД: ${x.title}${x.note ? '\n' + x.note : ''}${c ? '\n\nКомментарий: ' + c : ''}`;
       busy(b, true);
-      const ok = await writeRequests(list => { list.push({ id: 'q' + rid().slice(0, 10), text, date: today(), ts: Date.now(), status: 'new', upd: x.id }); }, 'Запрос для Claude: УПД — ' + x.title.slice(0, 40));
-      if (ok) { await write('upd.json', d => { d.items = Array.isArray(d.items) ? d.items : []; const y = d.items.find(i => i.id === id); if (y) { y.sent = today(); if (y.st === 'todo') y.st = 'doing'; } return d; }, 'УПД: отправлено Claude', { items: [] }).then(nx => { if (nx) S.upd = nx; }); toast('Отправил Claude — ответ придёт в чат'); openUpd(); }
+      const ok = await writeRequests(list => { list.push({ id: 'q' + rid().slice(0, 10), text, date: today(), ts: Date.now(), status: 'new', upd: x.id }); }, 'Чат: УПД — ' + x.title.slice(0, 40));
+      if (ok) { await write('upd.json', d => { d.items = Array.isArray(d.items) ? d.items : []; const y = d.items.find(i => i.id === id); if (y) { y.sent = today(); if (y.st === 'todo') y.st = 'doing'; } return d; }, 'УПД: отправлено в чат', { items: [] }).then(nx => { if (nx) S.upd = nx; }); toast('Отправлено в чат — ответ придёт туда'); openUpd(); }
       busy(b, false); break;
     }
     case 'ben-st': busy(b, true); await benSet(id, b.dataset.st); busy(b, false); break;
@@ -7362,7 +7388,7 @@ document.addEventListener('click', async ev => {
     case 'cl-pick': {
       const x = clItems().find(y => y.id === id), k = Number(b.dataset.k), t = x && x.choices[k]; if (!t) break;
       busy(b, true);
-      await writeRequests(list => { list.push({ id: 'q' + rid().slice(0, 10), text: t, date: today(), ts: Date.now(), status: 'new', re: id, pick: k }); }, 'Ответ Claude: ' + t.slice(0, 50));
+      await writeRequests(list => { list.push({ id: 'q' + rid().slice(0, 10), text: t, date: today(), ts: Date.now(), status: 'new', re: id, pick: k }); }, 'Ответ в чат: ' + t.slice(0, 50));
       busy(b, false); clScrollEnd(); break;
     }
     case 'cl-copy': {
@@ -7399,7 +7425,7 @@ document.addEventListener('click', async ev => {
       const text = (($('#rq-edit') && $('#rq-edit').value) || '').trim();
       if (!text) { toast('Запрос пустой — лучше удали его'); return; }
       busy(b, true);
-      if (await writeRequests(list => { const r = list.find(x => x.id === id); if (r) { r.text = text; r.edited = today(); } }, 'Запрос для Claude изменён')) { if (S.cur && S.cur.type === 'req') S.cur.editId = null; toast('Сохранено'); refreshFeed(); }
+      if (await writeRequests(list => { const r = list.find(x => x.id === id); if (r) { r.text = text; r.edited = today(); } }, 'Сообщение в чате изменено')) { if (S.cur && S.cur.type === 'req') S.cur.editId = null; toast('Сохранено'); refreshFeed(); }
       busy(b, false); break;
     }
     case 'note': openNote(b.dataset.path); break;
@@ -7633,13 +7659,13 @@ document.addEventListener('click', async ev => {
       const text = (($('#rq-text') && $('#rq-text').value) || '').trim();
       if (!text) { toast('Напиши, что сделать'); if ($('#rq-text')) $('#rq-text').focus(); return; }
       busy(b, true);
-      if (await writeRequests(list => { list.push({ id: 'q' + rid().slice(0, 10), text, date: today(), ts: Date.now(), status: 'new' }); }, 'Запрос для Claude: ' + text.slice(0, 50))) { toast('Записал. Сделаю, когда откроешь меня на компьютере.'); openRequests(); }
+      if (await writeRequests(list => { list.push({ id: 'q' + rid().slice(0, 10), text, date: today(), ts: Date.now(), status: 'new' }); }, 'Чат: ' + text.slice(0, 50))) { toast('Отправлено в чат.'); openRequests(); }
       busy(b, false); break;
     }
     case 'rq-del': {
       if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Точно?'; return; }
       busy(b, true);
-      if (await writeRequests(list => { const k = list.findIndex(r => r.id === id); if (k >= 0) list.splice(k, 1); }, 'Запрос для Claude удалён')) refreshFeed();
+      if (await writeRequests(list => { const k = list.findIndex(r => r.id === id); if (k >= 0) list.splice(k, 1); }, 'Сообщение в чате удалено')) refreshFeed();
       busy(b, false); break;
     }
     case 'ev-done': {
@@ -8211,7 +8237,7 @@ function openPage(id) {
     return '';
   }).join('');
   openSheet(`<h2 class="sh-title">${esc(p.title || 'Раздел')}</h2>${p.daily ? `<p class="sh-meta">Отметки на сегодня, ${esc(dm(today()))}</p>` : ''}${body || '<p class="note">Пусто.</p>'}
-    <p class="note">Поменять раздел — напиши Claude в чат: «в разделе ${esc(p.title || '')} добавь …».</p>`, true);
+    <p class="note">Поменять раздел — напиши в чат: «в разделе ${esc(p.title || '')} добавь …».</p>`, true);
 }
 async function pageMark(id, key, fn) {
   const t = today();
@@ -8247,7 +8273,7 @@ function openMenu() {
     ['tab', 'book', 'Учёба (архив)', 'уроки и заметки', 'c-gray', 'data-tab="lessons"'],
     ['settings', 'gear', 'GitHub', S.lastLoad ? 'обновлено ' + hhmm(new Date(S.lastLoad)) : 'подключение', 'c-gray']
   ]);
-  openSheet(`<h2 class="sh-title">Меню</h2><div id="cu-box">${usageHtml()}</div><div class="menu-grid">${items.map(([a, i, t, sub, c, extra]) => `<button type="button" class="mi ${c}" data-action="${a}" ${extra || ''}><span class="mi-ic">${ico(i)}</span><span class="mi-t">${esc(t)}</span>${sub ? `<span class="mi-s">${esc(sub)}</span>` : ''}</button>`).join('')}</div>`, false, 'drawer');
+  openSheet(`<h2 class="sh-title">Меню</h2><div class="menu-grid">${items.map(([a, i, t, sub, c, extra]) => `<button type="button" class="mi ${c}" data-action="${a}" ${extra || ''}><span class="mi-ic">${ico(i)}</span><span class="mi-t">${esc(t)}</span>${sub ? `<span class="mi-s">${esc(sub)}</span>` : ''}</button>`).join('')}</div>`, false, 'drawer');
 }
 
 /* ---------- пульт ноутбука (03.11.2026) ----------
@@ -8520,7 +8546,7 @@ function openUpd() {
   const row = x => {
     const st = UPD_ST[x.st] ? x.st : 'todo', done = st === 'done', m = meta(x);
     return `<div class="upd-r${done ? ' done' : ''}"><details class="ben st-${st}${x.order ? ' next' : ''}" data-k="upd-${esc(x.id)}"${openAttr('upd-' + x.id)}><summary><span class="ben-h"><b>${esc(x.title)}</b>${m ? `<span class="ben-v">${esc(m)}</span>` : ''}</span>${st === 'doing' || st === 'na' ? `<span class="chip ben-st">${UPD_ST[st]}</span>` : ''}</summary>
-      <div class="ben-d">${x.note ? `<p>${esc(x.note).replace(/\n/g, '<br>')}</p>` : ''}${done ? '' : `<div class="upd-send"><textarea id="upd-c-${esc(x.id)}" rows="2" placeholder="Комментарий для Claude — необязательно"></textarea><button type="button" class="btn sm study" data-action="upd-send" data-id="${esc(x.id)}">${ico('send')}Отправить Claude</button></div>${x.sent ? `<p class="upd-sent">отправлено Claude ${esc(dm(x.sent))}</p>` : ''}<div class="seg4 ben-seg upd-seg">${['todo', 'doing', 'na'].map(k => `<button type="button" data-action="upd-st" data-id="${esc(x.id)}" data-st="${k}" aria-pressed="${st === k}">${UPD_ST[k]}</button>`).join('')}</div>`}</div></details>
+      <div class="ben-d">${x.note ? `<p>${esc(x.note).replace(/\n/g, '<br>')}</p>` : ''}${done ? '' : `<div class="upd-send"><textarea id="upd-c-${esc(x.id)}" rows="2" placeholder="Комментарий — необязательно"></textarea><button type="button" class="btn sm study" data-action="upd-send" data-id="${esc(x.id)}">${ico('send')}Отправить в чат</button></div>${x.sent ? `<p class="upd-sent">отправлено в чат ${esc(dm(x.sent))}</p>` : ''}<div class="seg4 ben-seg upd-seg">${['todo', 'doing', 'na'].map(k => `<button type="button" data-action="upd-st" data-id="${esc(x.id)}" data-st="${k}" aria-pressed="${st === k}">${UPD_ST[k]}</button>`).join('')}</div>`}</div></details>
       <button type="button" class="upd-c${done ? ' on' : ''}" data-action="upd-st" data-id="${esc(x.id)}" data-st="${done ? 'todo' : 'done'}" aria-label="${done ? 'Вернуть в работу' : 'Сделано'}: ${esc(x.title)}">${done ? '✓' : ''}</button></div>`;
   };
   const ord = { doing: 1, todo: 2, na: 3 }, sz = { s: 0, m: 1, l: 2, xl: 3 };
@@ -8684,7 +8710,7 @@ function clMeHtml(x, byId) {
   if (c.editId === x.id && x.kind === 'rq') return `<div class="cl-row me" id="cl-m-${esc(x.id)}"><div class="cl-edit"><textarea id="rq-edit" rows="3">${esc(x.text)}</textarea><div class="cl-acts"><button type="button" class="btn sm" data-action="rq-edit-cancel">Отмена</button><button type="button" class="btn sm study" data-action="rq-edit-save" data-id="${esc(x.id)}">Сохранить</button></div></div></div>`;
   const p = x.re && byId.get(x.re);
   const q = p ? (x.reMe ? `<span class="cl-q" data-action="cl-goto" data-to="cl-m-${esc(p.id)}"><b>Ты</b><span>${esc(clSnip(clSnippet(p)))}</span></span>`
-    : `<span class="cl-q" data-action="cl-goto" data-to="cl-a-${esc(p.id)}"><b>Claude</b><span>${esc(clSnip(p.answer || clSnippet(p)))}</span></span>`) : '';
+    : `<span class="cl-q" data-action="cl-goto" data-to="cl-a-${esc(p.id)}"><b>Ассистент</b><span>${esc(clSnip(p.answer || clSnippet(p)))}</span></span>`) : '';
   const tick = x.fetching || voicePending(x) ? '<i class="cl-tk">⏳</i>' : x.answer ? '<i class="cl-tk read">✓✓</i>' : '<i class="cl-tk">✓</i>';
   const tag = x.area && AREA_SHORT[x.area] ? `<span class="cl-tag">#${esc(AREA_SHORT[x.area])}</span>` : '';
   const empty = !x.text && !(x.media || []).length && !x.link && !(x.audio || []).length && !x.voice;
@@ -8733,7 +8759,7 @@ function clCtxHtml() {
   const c = S.cur && S.cur.type === 'req' ? S.cur : {}, out = [];
   if (c.re) {
     const x = clItems().find(y => y.id === c.re);
-    if (x) out.push(`<div class="cl-ctx-i"><span class="cl-q"><b>${c.reMe ? 'Дополняю своё' : 'Ответ Claude'}</b><span>${esc(clSnip(c.reMe ? clSnippet(x) : (x.answer || clSnippet(x))))}</span></span><button type="button" class="cl-x" data-action="cl-reply-x" aria-label="Не отвечать на это">×</button></div>`);
+    if (x) out.push(`<div class="cl-ctx-i"><span class="cl-q"><b>${c.reMe ? 'Дополняю своё' : 'Ответ'}</b><span>${esc(clSnip(c.reMe ? clSnippet(x) : (x.answer || clSnippet(x))))}</span></span><button type="button" class="cl-x" data-action="cl-reply-x" aria-label="Не отвечать на это">×</button></div>`);
   }
   const f = $('#msg-files'), n = f && f.files ? f.files.length : 0;
   if (n) out.push(`<div class="cl-ctx-i">${ico('clip')}<span class="cl-fn">${n} ${plural(n, 'файл', 'файла', 'файлов')}: ${esc(clSnip(Array.from(f.files).map(z => z.name).join(', '), 60))}</span><button type="button" class="cl-x" data-action="cl-files-x" aria-label="Убрать файлы">×</button></div>`);
@@ -8760,17 +8786,17 @@ function openRequests(tab, keepScroll, area) {
   const fresh = !keepScroll && !prev.type;
   if (['sport', 'study', 'food', 'books'].includes(tab)) area = tab;
   S.cur = { type: 'req', area: area || prev.area || '', limit: prev.limit || 60, sel: null, editId: null, re: prev.re || null, reMe: prev.reMe || false, strip: null, draft: prev.draft || '' };
-  const sub = ((S.config || {}).claude || {}).hours || 'отвечает в течение часа, с 9 до 24';
-  openSheet(`<div class="cl-head"><span class="cf-dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5c.5 4.6 2.4 6.5 7 7-4.6.5-6.5 2.4-7 7-.5-4.6-2.4-6.5-7-7 4.6-.5 6.5-2.4 7-7z" fill="currentColor"/></svg></span><span class="cl-hn"><b>Claude</b><small>${esc(sub)}</small></span></div>
+  const sub = S.chatSyncAt ? 'обновлено в ' + hhmm(new Date(S.chatSyncAt)) : 'автообновление включено';
+  openSheet(`<div class="cl-head"><span class="cf-dot" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5c.5 4.6 2.4 6.5 7 7-4.6.5-6.5 2.4-7 7-.5-4.6-2.4-6.5-7-7 4.6-.5 6.5-2.4 7-7z" fill="currentColor"/></svg></span><span class="cl-hn"><b>Ассистент</b><small id="cl-sub">${esc(sub)}</small></span><button type="button" class="icon-btn sm cl-ref" data-action="cl-refresh" aria-label="Обновить чат"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4.6L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.5 4.6L20 16"/><path d="M20 20.5V16h-4.5"/></svg></button></div>
     <div class="cl-chat" id="cl-chat" aria-live="polite">${clChatHtml()}</div>
     <div class="cl-in"><div id="cl-ctx">${clCtxHtml()}</div>
-      <div class="cl-bar"><label class="cl-att file-btn" aria-label="Прикрепить фото, видео, аудио или документ">${ico('clip')}<input type="file" id="msg-files" accept="image/*,video/*,audio/*,.mp3,.m4a,.m4b,.pdf,.doc,.docx,.rtf,.txt,.odt,.xls,.xlsx,application/pdf" multiple></label><textarea id="msg-text" rows="1" placeholder="Сообщение" aria-label="Сообщение для Claude" autocapitalize="sentences">${esc(S.cur.draft)}</textarea><button type="button" class="cl-send" data-action="msg-send" aria-label="Отправить">${ico('send')}</button><button type="button" class="cl-mic" data-action="cl-rec" aria-label="Записать голосовое">${ico('mic')}</button></div>
+      <div class="cl-bar"><label class="cl-att file-btn" aria-label="Прикрепить фото, видео, аудио или документ">${ico('clip')}<input type="file" id="msg-files" accept="image/*,video/*,audio/*,.mp3,.m4a,.m4b,.pdf,.doc,.docx,.rtf,.txt,.odt,.xls,.xlsx,application/pdf" multiple></label><textarea id="msg-text" rows="1" placeholder="Сообщение" aria-label="Сообщение в чат" autocapitalize="sentences">${esc(S.cur.draft)}</textarea><button type="button" class="cl-send" data-action="msg-send" aria-label="Отправить">${ico('send')}</button><button type="button" class="cl-mic" data-action="cl-rec" aria-label="Записать голосовое">${ico('mic')}</button></div>
       <div class="cl-recbar"><button type="button" class="cl-x" data-action="cl-rec-x" aria-label="Удалить запись">${ico('trash')}</button><span class="cl-rec-dot" aria-hidden="true"></span><span id="cl-rec-t">0:00</span><span class="cl-rec-h">Идёт запись</span><button type="button" class="cl-send" data-action="cl-rec-send" aria-label="Отправить голосовое">${ico('send')}</button></div>
     </div>`, false, 'chat');
   clScrollEnd(); clLazy(); clGrow(); clBarState();
   // клавиатура — только по нажатию на поле (Олег: при открытии чата не нужна)
   markAnswersSeen();
-  chatPoll();
+  chatPollNow(true);
 }
 function clGrow() { const t = $('#msg-text'); if (!t) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 140) + 'px'; clBarState(); }
 // пустое поле — микрофон, есть текст или файлы — стрелка «отправить» (как в Telegram)
@@ -8921,8 +8947,9 @@ async function sendMsg(btn) {
     if (re) { rec.re = re; if (reMe) rec.reMe = true; }
     if (c.area && AREA_SHORT[c.area]) rec.area = c.area;
     msgClear();
-    const ok = await writeRequests(list => { list.push(rec); }, 'Запрос для Claude: ' + text.slice(0, 50));
-    if (!ok && ta && !ta.value) { ta.value = text; clGrow(); }
+    const ok = await writeRequests(list => { list.push(rec); }, 'Чат: ' + text.slice(0, 50));
+    if (ok) chatPoll(3000);
+    else if (ta && !ta.value) { ta.value = text; clGrow(); }
     return;
   }
   const audio = files.filter(isAudio), other = files.filter(f => !isAudio(f));
@@ -9038,47 +9065,66 @@ function refreshFeed() {
   if (unseenAnswers()) markAnswersSeen();
   if (!chatPollT) chatPoll();
 }
-// ссылки на видео (Instagram, TikTok, YouTube, VK) скачивает GitHub; ответы Claude приходят раз в час —
-// пока чат открыт, тихо проверяем (раз в 20 с, пока качается видео, иначе раз в минуту, если есть сообщения без ответа)
+// Автообновление чата в реальном времени через проверку HEAD SHA ветки (0 расхода лимита при 304, без 60с кэша /contents/)
 const isVideoLink = u => /^https?:\/\/([a-z0-9-]+\.)*(instagram\.com|instagr\.am|tiktok\.com|youtube\.com|youtu\.be|vk\.com|vkvideo\.ru|rutube\.ru|x\.com|twitter\.com|pinterest\.[a-z.]+|pin\.it)\//i.test(u || '');
 const linkPending = x => x.link && isVideoLink(x.link) && x.status !== 'seen' && !(x.media && x.media.length) && !x.fetchErr && Date.now() - (x.ts || 0) < 30 * 60000;
 let chatPollT = 0, chatPolling = false;
-// с 03.11 разбор запускается сразу после сообщения (ответ через 3–5 мин), поэтому проверяем чаще и не только в открытом чате:
-// пока есть сообщения без ответа — раз в 15 с первые 15 минут после последнего сообщения, потом раз в минуту.
-// Запрос условный (ETag): если файл не менялся, GitHub отвечает 304 — быстро и почти бесплатно.
-function chatPoll() {
+function setChatSub(txt) { const el = document.getElementById('cl-sub'); if (el) el.textContent = txt; }
+function mergeWithQueue(path, remote) {
+  const e = OQ.get()[path];
+  if (!e) return remote;
+  return merge3(JSON.parse(e.base), JSON.parse(e.local), remote == null ? clone(e.empty || {}) : remote);
+}
+function chatPoll(customMs) {
   clearTimeout(chatPollT); chatPollT = 0;
   if (!GH.cred || document.hidden || chatPolling) return;
+  const open = !!(S.cur && S.cur.type === 'req');
   const fastLink = (S.ideas || []).some(x => linkPending(x) || voicePending(x));
   const waiting = clItems().filter(x => !x.answer && x.status !== 'done');
-  if (!fastLink && !waiting.length) return;
   const lastTs = Math.max(0, ...waiting.map(x => x.ts || 0));
-  const fast = fastLink || Date.now() - lastTs < 15 * 60000;
-  chatPollT = setTimeout(chatPollNow, fast ? 15000 : 60000);
+  const recentWait = fastLink || (waiting.length > 0 && Date.now() - lastTs < 15 * 60000);
+  const ms = customMs != null ? customMs : (open ? (recentWait ? 3500 : 7000) : (recentWait ? 5000 : waiting.length ? 15000 : 30000));
+  chatPollT = setTimeout(() => chatPollNow(false), ms);
 }
-async function chatPollNow() {
+async function chatPollNow(force) {
   clearTimeout(chatPollT); chatPollT = 0;
   if (chatPolling || document.hidden || !GH.cred) return;
   chatPolling = true;
+  const open = !!(S.cur && S.cur.type === 'req');
   try {
     if (!S.pending && !queueCount() && !S.loading) {
-      const before = unseenAnswers();
-      const [q, i] = await Promise.all([readDoc('requests.json'), readDoc('ideas.json')]);
-      let ch = false;
-      if (q && Array.isArray(q.requests) && JSON.stringify(q.requests) !== JSON.stringify(S.requests)) { S.requests = q.requests; ch = true; }
-      if (i && Array.isArray(i.ideas) && JSON.stringify(i.ideas) !== JSON.stringify(S.ideas)) { S.ideas = i.ideas; ch = true; }
-      if (ch) {
-        cacheNow(); renderClaudeBtn();
-        if (S.cur && S.cur.type === 'req') refreshFeed();
-        else if (unseenAnswers() > before) toast('Claude ответил — открой чат');
+      let head = { changed: true, sha: '' };
+      try { head = await GH.headSha(!!force); } catch (_) { head = { changed: true, sha: '' }; }
+      if (force || head.changed) {
+        if (open) setChatSub('обновляю…');
+        const before = unseenAnswers();
+        const [rqRaw, idRaw] = await Promise.all([
+          head.sha ? GH.getJSONAt('requests.json', head.sha) : readDoc('requests.json'),
+          head.sha ? GH.getJSONAt('ideas.json', head.sha) : readDoc('ideas.json')
+        ]);
+        const q = head.sha ? mergeWithQueue('requests.json', rqRaw) : rqRaw;
+        const i = head.sha ? mergeWithQueue('ideas.json', idRaw) : idRaw;
+        let ch = false;
+        if (q && Array.isArray(q.requests) && JSON.stringify(q.requests) !== JSON.stringify(S.requests)) { S.requests = q.requests; ch = true; }
+        if (i && Array.isArray(i.ideas) && JSON.stringify(i.ideas) !== JSON.stringify(S.ideas)) { S.ideas = i.ideas; ch = true; }
+        S.chatSyncAt = Date.now();
+        if (ch) {
+          cacheNow(); renderClaudeBtn();
+          if (S.cur && S.cur.type === 'req') refreshFeed();
+          else if (unseenAnswers() > before) toast('Пришёл ответ — открой чат');
+        }
+      } else {
+        S.chatSyncAt = Date.now();
       }
+      if (S.cur && S.cur.type === 'req') setChatSub('онлайн · ' + hhmm(new Date(S.chatSyncAt || Date.now())));
     }
   } catch (_) {}
   chatPolling = false;
   chatPoll();
 }
-// вернулся в журнал — сразу проверить ответы, не дожидаясь полной загрузки
-document.addEventListener('visibilitychange', () => { if (!document.hidden && GH.cred && S.ready) chatPollNow(); });
+// вернулся в журнал или переключил вкладку — сразу проверить ответы, не дожидаясь таймера
+document.addEventListener('visibilitychange', () => { if (!document.hidden && GH.cred && S.ready) chatPollNow(false); });
+window.addEventListener('focus', () => { if (!document.hidden && GH.cred && S.ready) chatPollNow(false); });
 const linkPoll = chatPoll;
 
 /* ---------- книги: аудио по главам, плеер с памятью позиции ----------
@@ -9116,7 +9162,7 @@ async function booksRepoCheck() {
     const j = await r.json();
     if (j.private === false) { S.booksRepo = 'public'; return false; }
     const c = await GH.req('GET', GH.baseOf(booksRepo()) + '/commits?per_page=1');
-    if (c.status === 409) await GH.putIn(booksRepo(), 'README.md', b64enc('Аудиокниги для «Бортового журнала». Раскладывает Claude.\n'), 'Книги: начало');
+    if (c.status === 409) await GH.putIn(booksRepo(), 'README.md', b64enc('Аудиокниги для «Бортового журнала».\n'), 'Книги: начало');
     S.booksRepo = 'ok'; return true;
   } catch (_) { S.booksRepo = 'err'; return false; }
 }
@@ -9137,7 +9183,7 @@ async function openBooks() {
     openSheet(`<h2 class="sh-title">Книги</h2>${min ? `<p class="sh-meta">Прослушано всего ${hmShort(min)}</p>` : ''}
       ${booksSetupHtml()}
       ${l.length ? `<div class="stack" style="margin-top:12px">${rows}</div>` : '<p class="note">Пока пусто.</p>'}
-      <details class="fold" data-k="bk-how"${l.length ? openAttr('bk-how') : ' open'}><summary><span>Как добавить книгу</span></summary><ol class="setup-steps"><li>Кнопка Claude → тема <b>Книги</b> → скрепка → выбери MP3 (главы по отдельности или одним файлом, до 45 МБ каждый).</li><li>В тексте — название и автор, если в именах файлов их нет.</li><li>Когда позовёшь меня, разложу по главам, и книга появится здесь.</li></ol></details>`, true);
+      <details class="fold" data-k="bk-how"${l.length ? openAttr('bk-how') : ' open'}><summary><span>Как добавить книгу</span></summary><ol class="setup-steps"><li>Кнопка чата → тема <b>Книги</b> → скрепка → выбери MP3 (главы по отдельности или одним файлом, до 45 МБ каждый).</li><li>В тексте — название и автор, если в именах файлов их нет.</li><li>После разбора книга разложится по главам и появится здесь.</li></ol></details>`, true);
   };
   render();
   if (!S.booksRepo) { await booksRepoCheck(); if (S.cur && S.cur.type === 'books') render(); }
