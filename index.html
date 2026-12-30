@@ -2136,6 +2136,47 @@ html,body{overscroll-behavior-x:none}
 .dp-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:12px}
 .dp-add input{min-height:40px;border-radius:14px}
 
+/* Свёрнутая строка «Разборы» внутри карточки «Дома» + чек-лист разборов (как перед нарядом) */
+.td-i.td-razbor{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;
+  width:100%;text-align:left;cursor:pointer;color:var(--ink);font:inherit;
+  padding:10px 12px;border-radius:15px;
+  --gt:var(--home-tint);
+  border-color:color-mix(in srgb,var(--home-tint) 48%,var(--lg-rim))!important;
+}
+.td-rz-ic{
+  width:30px;height:30px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;
+  background:color-mix(in srgb,var(--home-tint) 20%,var(--glass-2));color:var(--home-tint);
+}
+.td-rz-ic svg{width:16px;height:16px}
+.td-rz-b{min-width:0;display:grid;gap:1px}
+.td-rz-cnt{
+  font:700 12px/1 var(--f-mono);color:var(--home-tint);white-space:nowrap;
+  padding:5px 8px;border-radius:999px;
+  background:color-mix(in srgb,var(--home-tint) 14%,var(--glass-2));
+  border:1px solid color-mix(in srgb,var(--home-tint) 35%,var(--lg-rim));
+}
+.td-i.td-razbor.done .td-rz-cnt{color:var(--good)}
+.rz-row{
+  display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:8px;align-items:start;
+  padding:10px 11px;border-radius:15px;border:1px solid var(--lg-rim);background:var(--glass-2);
+}
+.rz-row.on{opacity:.6}
+.rz-chk{
+  width:24px;height:24px;margin-top:1px;border-radius:7px;border:1.8px solid var(--home-tint);
+  background:transparent;color:#fff;font-size:13px;font-weight:800;display:grid;place-items:center;cursor:pointer;padding:0;
+}
+.rz-row.on .rz-chk{background:var(--money);border-color:var(--money)}
+.rz-main{background:none;border:0;padding:0;text-align:left;color:var(--ink);font:inherit;cursor:pointer;min-width:0;display:grid;gap:3px}
+.rz-main b{font:600 14px/1.35 var(--f-body);overflow-wrap:anywhere}
+.rz-row.on .rz-main b{text-decoration:line-through;color:var(--muted)}
+.rz-main small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.rz-ext{
+  width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;
+  border:1px solid var(--lg-rim);background:var(--glass-3);color:var(--sport);text-decoration:none;
+}
+.rz-ext svg{width:15px;height:15px}
+
 /* ===== iPhone-style перетаскивание (как выделение текста и перенос в другое окно) ===== */
 .td-i.drag-arming{transform:scale(.97);transition:transform .16s var(--ease-out)}
 .td-i.drag-origin{opacity:.24!important;transform:scale(.97)!important;transition:opacity .16s,transform .16s}
@@ -2631,6 +2672,6 @@ input,select,textarea,
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261230h"></script>
+<script src="app.js?v=20261230i"></script>
 </body>
 </html>

@@ -3332,14 +3332,61 @@ function taskItemHtml(x, keyPrefix) {
   const mainAct = x.ev ? `data-action="td-info" data-id="${esc(x.ev.id)}" data-date="${esc(x.evDate || '')}"` : x.open;
   return `<div class="td-i k-${x.k}${x.done ? ' done' : ''}${x.skipped ? ' skipped' : ''}" data-sort-item data-ok="${esc(x.ok)}"${x.ev ? ` data-ev-id="${esc(x.ev.id)}"` : ''} data-ev-date="${esc(x.evDate || '')}"><button type="button" class="td-m" ${mainAct} data-k="${esc(id)}"><span class="td-t">${esc(x.title)}</span>${x.sub ? `<span class="td-s">${esc(x.sub)}</span>` : ''}</button>${chk}</div>`;
 }
+const RAZBOR_RE = /^(?:разобрать|разбор)\s*:/i;
+function isRazborItem(x) {
+  if (!x || !x.ev) return false;
+  const t = evTitle(x.ev) || x.title || '';
+  return RAZBOR_RE.test(t) || /^evp\d+/.test(x.ev.id || '');
+}
+function razborCleanTitle(s) {
+  return String(s || '').replace(RAZBOR_RE, '').replace(/\s*\(https?:\/\/[^)]+\)/gi, '').replace(/\s*https?:\/\/\S+/gi, '').trim() || String(s || '');
+}
+function razborItemsFor(d) {
+  const study = S.studyCache || buildStudy();
+  const sport = S.sportList && S.sportList.length ? S.sportList : buildSport();
+  return todayItems(d, study, sport).filter(x => x.k !== 'sport' && taskPlace(x) !== 'work' && isRazborItem(x));
+}
+function openRazborSheet(d, keepScroll) {
+  d = d || S.planDate || today();
+  const list = razborItemsFor(d);
+  const doneCnt = list.filter(x => x.done).length, tot = list.length;
+  const pct = tot ? Math.round(doneCnt / tot * 100) : 0;
+  const allDone = tot > 0 && doneCnt >= tot;
+  S.cur = { type: 'razbor', d };
+  const rows = list.map(x => {
+    const ev = x.ev, od = x.evDate || d;
+    const raw = [evTitle(ev), ev.note || ''].filter(Boolean).join('\n');
+    const urls = extractUrls(raw);
+    const title = razborCleanTitle(evTitle(ev));
+    const sub = [x.sub, urls[0] ? urls[0].replace(/^https?:\/\/(www\.)?/, '').slice(0, 42) : ''].filter(Boolean).join(' · ');
+    return `<div class="rz-row${x.done ? ' on' : ''}">
+      <button type="button" class="rz-chk" data-action="razbor-tog" data-id="${esc(ev.id)}" data-date="${esc(od)}" aria-label="${x.done ? 'Снять отметку' : 'Отметить разобранным'}">${x.done ? '✓' : ''}</button>
+      <button type="button" class="rz-main" data-action="td-info" data-id="${esc(ev.id)}" data-date="${esc(od)}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>
+      ${urls[0] ? `<a class="rz-ext" href="${esc(urls[0])}" target="_blank" rel="noopener" aria-label="Открыть ссылку">${ico('ext')}</a>` : '<span></span>'}
+    </div>`;
+  }).join('');
+  openSheet(`<div class="sh-eyebrow"><span class="tag">Дома · Разборы</span></div>
+    <h2 class="sh-title">Разборы</h2>
+    <p class="sh-meta">${tot ? `Нажми на пункт, чтобы открыть выжимку и ссылки, или отметь галочкой.` : 'На этот день разборов нет.'}</p>
+    ${tot ? `<div class="dp-prog${allDone ? ' all' : ''}"><span class="dp-bar"><i style="width:${pct}%"></i></span><span>${doneCnt} / ${tot}</span></div>` : ''}
+    ${allDone ? '<div class="callout ok" style="margin:0 0 10px">Все разборы закрыты ✓</div>' : ''}
+    <div class="dp-list">${rows}</div>`, keepScroll);
+}
 function placeCardHtml(place, d, items, posIdx, isDeck, keyPrefix) {
   const isWork = place === 'work';
   const title = isWork ? 'На работе' : 'Дома';
   const icon = isWork ? 'briefcase' : 'home';
-  const done = items.filter(x => x.done).length, tot = items.length;
+  const razbors = !isWork ? items.filter(isRazborItem) : [];
+  const regular = !isWork ? items.filter(x => !isRazborItem(x)) : items;
+  const rDone = razbors.filter(x => x.done).length, rTot = razbors.length, rOpen = rTot - rDone;
+  const done = regular.filter(x => x.done).length + (rTot > 0 && rOpen === 0 ? 1 : 0);
+  const tot = regular.length + (rTot > 0 ? 1 : 0);
   const pct = tot ? Math.round(done / tot * 100) : 0;
   const complete = tot > 0 && done >= tot;
-  const rows = items.map(x => taskItemHtml(x, keyPrefix)).join('');
+  const razborRow = rTot > 0
+    ? `<button type="button" class="td-i td-razbor${rOpen === 0 ? ' done' : ''}" data-action="razbor-open" data-date="${d}"><span class="td-rz-ic">${ico('book')}</span><span class="td-rz-b"><span class="td-t">Разборы</span><span class="td-s">${rOpen ? `Осталось ${rOpen} из ${rTot} · посты и рилсы` : `Все ${rTot} разобраны ✓`}</span></span><span class="td-rz-cnt">${rDone}/${rTot} ›</span></button>`
+    : '';
+  const rows = razborRow + regular.map(x => taskItemHtml(x, keyPrefix)).join('');
   const emptyHint = isWork ? 'На работе дел пока нет. Можно добавить ниже или перетащить задачу из «Дома».' : 'Дома дел пока нет. Можно добавить ниже или перетащить задачу из «На работе».';
   return `<section class="dc-card dc-${place}${isDeck ? ' deck-card' : ''}${complete ? ' is-complete' : ''}" data-card-id="${place}" data-place-card="${place}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
     <div class="dc-h"><span class="dc-ic">${ico(icon)}</span><span class="dc-ht"><b>${title}</b><small>${tot ? `${done} из ${tot} сделано` : 'пусто'}</small></span><span class="dc-cnt">${done}/${tot}</span></div>
@@ -3478,6 +3525,35 @@ function payStripHtml(d) {
   parts.push(...otherRows);
   return parts.length ? `<div class="pay-strip">${parts.join('')}</div>` : '';
 }
+// Ведущая вкладка дня по времени суток и статусу тренировки:
+// Пн/Ср: 08:45–15:00 Работа → после 15:00 Спорт (пока не отмечен) → Дома
+// Вт/Чт: 08:45–18:00 Работа → остальное время Дома
+// Пт:    08:45–16:45 Работа → после 16:45 Спорт (пока не отмечен) → Дома
+// Всё остальное время (утро до 08:45, вечер после спорта, Сб/Вс, праздники) — Дома; начатая тренировка всегда сверху!
+function deckScheduleLead(d, sports, activeSports) {
+  if (activeSports.length) return 'sport';
+  if (d !== today()) return 'work';
+  if (holiday(d) || absenceOn(d)) return 'home';
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const w = dow(d);
+  const hasPendingSport = sports.some(i => !i.state);
+  if (w === 1 || w === 3) {
+    if (mins >= 8 * 60 + 45 && mins < 15 * 60) return 'work';
+    if (mins >= 15 * 60 && hasPendingSport) return 'sport';
+    return 'home';
+  }
+  if (w === 2 || w === 4) {
+    if (mins >= 8 * 60 + 45 && mins < 18 * 60) return 'work';
+    return 'home';
+  }
+  if (w === 5) {
+    if (mins >= 8 * 60 + 45 && mins < 16 * 60 + 45) return 'work';
+    if (mins >= 16 * 60 + 45 && hasPendingSport) return 'sport';
+    return 'home';
+  }
+  return 'home';
+}
 function dayStageHtml(d, study, sport) {
   const t = today();
   const items = todayItems(d, study, sport);
@@ -3485,36 +3561,50 @@ function dayStageHtml(d, study, sport) {
   const nonSport = items.filter(x => x.k !== 'sport');
   const workItems = nonSport.filter(x => taskPlace(x) === 'work');
   const homeItems = nonSport.filter(x => taskPlace(x) !== 'work');
+  const homeRazOpen = homeItems.filter(x => isRazborItem(x) && !x.done).length;
+  const homeRegOpen = homeItems.filter(x => !isRazborItem(x) && !x.done).length;
+  const homeBadgeCnt = homeRegOpen + (homeRazOpen > 0 ? 1 : 0);
   const activeSports = sports.filter(i => workoutHasAnyValue(i));
-  const otherSports = sports.filter(i => !workoutHasAnyValue(i));
+  const pendingSports = sports.filter(i => !workoutHasAnyValue(i) && !i.state);
+  const doneSports = sports.filter(i => !workoutHasAnyValue(i) && !!i.state);
+  const orderedSports = activeSports.concat(pendingSports, doneSports);
   const keyPrefix = 'td-' + d;
 
-  // Порядок карточек в круговой стопке:
-  // если тренировка начата (введено первое значение) — она первая; иначе Работа → Дом → Тренировка
-  const deck = [];
-  const pushSport = i => {
+  const makeSportEntry = i => {
     let prog = { done: 0, total: 0 };
     try { prog = workoutProgressStats(i, sessionFor(i)); } catch (_) {}
     const act = workoutHasAnyValue(i), dn = i.state === 'done' || i.state === 'other';
-    deck.push({
+    return {
       id: 'sport-' + i.id, cls: 'dt-sport', icon: 'dumb', label: 'Спорт',
       live: act,
       badge: act ? `${prog.done}/${prog.total}` : dn ? '✓' : (prog.total ? String(prog.total) : ''),
       render: pos => sportCardHtml(i, pos, true)
-    });
+    };
   };
-  activeSports.forEach(pushSport);
-  deck.push({
+  const workEntry = {
     id: 'work', cls: 'dt-work', icon: 'briefcase', label: 'Работа', dropPlace: 'work',
     badge: String(workItems.filter(x => !x.done).length),
     render: pos => placeCardHtml('work', d, workItems, pos, true, keyPrefix)
-  });
-  deck.push({
+  };
+  const homeEntry = {
     id: 'home', cls: 'dt-home', icon: 'home', label: 'Дома', dropPlace: 'home',
-    badge: String(homeItems.filter(x => !x.done).length),
+    badge: String(homeBadgeCnt),
     render: pos => placeCardHtml('home', d, homeItems, pos, true, keyPrefix)
-  });
-  otherSports.forEach(pushSport);
+  };
+  const sportEntries = orderedSports.map(makeSportEntry);
+
+  const lead = deckScheduleLead(d, sports, activeSports);
+  if (d === t && S.lastDeckLead && S.lastDeckLead !== lead) S.deckCard = '';
+  if (d === t) S.lastDeckLead = lead;
+
+  const deck = [];
+  if (lead === 'sport' && sportEntries.length) {
+    deck.push(...sportEntries, homeEntry, workEntry);
+  } else if (lead === 'home') {
+    deck.push(homeEntry, workEntry, ...sportEntries);
+  } else {
+    deck.push(workEntry, ...sportEntries, homeEntry);
+  }
 
   let curIdx = deck.findIndex(c => c.id === S.deckCard);
   if (curIdx < 0) { curIdx = 0; S.deckCard = deck[0].id; }
@@ -4907,7 +4997,9 @@ const NAV_REOPEN = {
   ftg: () => openFoodTargets(),
   books: () => openBooks(),
   book: c => openBook(c.id),
-  page: c => openPage(c.id)
+  page: c => openPage(c.id),
+  razbor: c => openRazborSheet(c.d),
+  'duty-pack': c => openDutyPack(c.d)
 };
 const NAV_ALWAYS = new Set(['ex', 'cx', 'sport', 'recipe', 'req']);
 function sheetKey(html) {
@@ -7250,6 +7342,14 @@ document.addEventListener('click', async ev => {
       break;
     }
     case 'td-ev': { busy(b, true); await tdEventToggle(id, d, b); busy(b, false); break; }
+    case 'razbor-open': openRazborSheet(d); break;
+    case 'razbor-tog': {
+      busy(b, true);
+      await tdEventToggle(id, d, null);
+      busy(b, false);
+      if (S.cur && S.cur.type === 'razbor') openRazborSheet(S.cur.d, true);
+      break;
+    }
     case 'ex-cat': S.exCat = b.dataset.cat; document.querySelectorAll('[data-action="ex-cat"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cat === S.exCat))); renderExGrid(); break;
     case 'ex-open': {
       const from = b.dataset.from || '';
@@ -7620,6 +7720,7 @@ document.addEventListener('click', async ev => {
       if (c) { const lg = collectLog(c.ses); if (lg.any) { const i = findInst(id); if (i && !(await saveLog(i, c.ses, lg.blocks))) { busy(b, false); return; } } }
       if (S.inlineOpen === id) S.inlineOpen = '';
       if (S.inlineSport && S.inlineSport.id === id) S.inlineSport = null;
+      S.deckCard = ''; S.lastDeckLead = '';
       await setSportState(id, 'done'); busy(b, false); break;
     }
     case 'sp-save-log': {
@@ -7634,12 +7735,23 @@ document.addEventListener('click', async ev => {
       }
       busy(b, false); break;
     }
-    case 'sp-skip': busy(b, true); await setSportState(id, 'skipped', undefined, sheetSport(id) ? reasonVal('sp-reason') : undefined); busy(b, false); break;
-    case 'sp-clear': busy(b, true); await setSportState(id, null); busy(b, false); break;
+    case 'sp-skip': {
+      busy(b, true);
+      if (S.inlineOpen === id) S.inlineOpen = '';
+      if (S.inlineSport && S.inlineSport.id === id) S.inlineSport = null;
+      S.deckCard = ''; S.lastDeckLead = '';
+      await setSportState(id, 'skipped', undefined, sheetSport(id) ? reasonVal('sp-reason') : undefined);
+      busy(b, false); break;
+    }
+    case 'sp-clear': busy(b, true); S.deckCard = ''; S.lastDeckLead = ''; await setSportState(id, null); busy(b, false); break;
     case 'sp-other': {
       const note = (($('#sp-note') && $('#sp-note').value) || '').trim();
       if (!note) { toast('Напиши, что сделал вместо программы'); if ($('#sp-note')) $('#sp-note').focus(); return; }
-      busy(b, true); await setSportState(id, 'other', note, reasonVal('sp-reason') || undefined); busy(b, false); break;
+      busy(b, true);
+      if (S.inlineOpen === id) S.inlineOpen = '';
+      if (S.inlineSport && S.inlineSport.id === id) S.inlineSport = null;
+      S.deckCard = ''; S.lastDeckLead = '';
+      await setSportState(id, 'other', note, reasonVal('sp-reason') || undefined); busy(b, false); break;
     }
     case 'sp-unmove': { const i = findInst(id); if (!i) return; busy(b, true); if (await writePlan(p => setMove(p, id, { movedTo: undefined }), `Спорт: ${id} возвращено`)) { sheetDone(); toast('Вернул на ' + short(i.orig)); } busy(b, false); break; }
     case 'sp-move-auto': { const i = findInst(id); if (i && S.cur && S.cur.auto) { busy(b, true); await commitMove(i, S.cur.auto, reasonVal('sp-reason')); busy(b, false); } break; }
@@ -9173,9 +9285,20 @@ async function chatPollNow(force) {
   chatPolling = false;
   chatPoll();
 }
-// вернулся в журнал или переключил вкладку — сразу проверить ответы, не дожидаясь таймера
-document.addEventListener('visibilitychange', () => { if (!document.hidden && GH.cred && S.ready) chatPollNow(false); });
-window.addEventListener('focus', () => { if (!document.hidden && GH.cred && S.ready) chatPollNow(false); });
+// вернулся в журнал или переключил вкладку — сразу проверить ответы и актуальную вкладку по времени суток
+function checkDeckScheduleTick() {
+  if (!isReady() || S.tab !== 'plan' || (S.planDate && S.planDate !== today())) return;
+  const sport = S.sportList && S.sportList.length ? S.sportList : buildSport();
+  const sports = sport.filter(i => i.eff === today());
+  const lead = deckScheduleLead(today(), sports, sports.filter(i => workoutHasAnyValue(i)));
+  if (S.lastDeckLead && lead !== S.lastDeckLead) {
+    S.deckCard = '';
+    refreshPlanStage();
+  }
+}
+setInterval(() => { if (!document.hidden) checkDeckScheduleTick(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ready) { checkDeckScheduleTick(); if (GH.cred) chatPollNow(false); } });
+window.addEventListener('focus', () => { if (!document.hidden && S.ready) { checkDeckScheduleTick(); if (GH.cred) chatPollNow(false); } });
 const linkPoll = chatPoll;
 
 /* ---------- книги: аудио по главам, плеер с памятью позиции ----------
