@@ -1841,9 +1841,9 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
 .dt-ic{display:grid;place-items:center;color:var(--tc);flex:0 0 auto;transition:transform .22s var(--ease-out)}
 .dt-tab.on .dt-ic{transform:scale(1.06)}
 .dt-ic svg{width:15px;height:15px}
-.dt-l{overflow:hidden;text-overflow:ellipsis}
+.dt-l{white-space:nowrap}
 .dt-n{
-  font:700 10.5px/1 var(--f-mono);padding:2px 5.5px;border-radius:999px;
+  font:700 10px/1 var(--f-mono);padding:2px 5px;border-radius:999px;
   background:color-mix(in srgb,var(--tc) 16%,transparent);color:var(--tc);flex:0 0 auto;
   transition:background-color .22s var(--ease-out),color .22s var(--ease-out);
 }
@@ -1868,6 +1868,7 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
 :root{
   --deck-g1:rgba(255,255,255,.92); --deck-g2:rgba(241,247,255,.85);
   --slab-edge:#C8D8E8; --slab-rim:rgba(15,35,65,.18); --slab-shadow:rgba(15,35,70,.24);
+  --deck-exp-h:clamp(465px,calc(100svh - 355px),560px);
 }
 @media (prefers-color-scheme: dark){
   :root{
@@ -1878,7 +1879,14 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
 .deck-stage{
   position:relative;height:calc(var(--deck-h) + 30px);margin:0 0 10px;
   touch-action:pan-y;
+  transition:height .32s var(--ease-out), margin-top .28s var(--ease-out);
 }
+.deck-stage.has-expanded-sport{
+  height:calc(var(--deck-exp-h) + 20px);
+  margin-top:-6px;
+}
+#plan-stage.sport-expanded .day-bar{margin:0 2px 3px;transition:margin .26s var(--ease-out)}
+#plan-stage.sport-expanded .deck-tabs{margin-bottom:5px;transition:margin .26s var(--ease-out)}
 .dc-card{
   position:relative;border-radius:24px;padding:13px 14px 12px;
   display:flex;flex-direction:column;gap:8px;
@@ -1909,7 +1917,12 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
 .dc-card.deck-card{
   position:absolute;inset:0 0 30px 0;height:var(--deck-h);overflow:hidden;
   will-change:transform,opacity;
-  transition:transform .28s var(--ease-out), opacity .24s var(--ease-out), border-color .2s var(--ease-out);
+  transition:height .32s var(--ease-out), transform .28s var(--ease-out), opacity .24s var(--ease-out), border-color .2s var(--ease-out);
+}
+.dc-card.dc-sport.is-expanded[data-pos="0"]{
+  height:var(--deck-exp-h);
+  inset:0 0 22px 0;
+  cursor:default;
 }
 .dc-card.deck-card>*{transition:opacity .18s var(--ease-out)}
 .dc-card.deck-card:not([data-pos="0"]):not(.is-incoming)>*{opacity:0}
@@ -2045,8 +2058,71 @@ input:not([type=checkbox]):not([type=range]),select,textarea,.td-i,.seg{box-shad
   max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 @media (prefers-color-scheme: dark){ .dc-sport-chip{background:rgba(255,255,255,.09)} }
-.dc-sport-foot{display:flex;align-items:center;gap:8px;margin-top:auto;flex:0 0 auto}
+html,body{overscroll-behavior-x:none}
+.dc-sport-foot{display:flex;align-items:center;gap:8px;margin-top:auto;flex:0 0 auto;padding-top:6px;border-top:1px solid color-mix(in srgb,var(--sport) 14%,transparent)}
+.dc-sport.is-expanded .dc-sport-foot{padding-right:52px}
 .dc-sport-go{flex:1;min-height:42px}
+.dc-sport-opts{width:30px;min-width:30px;height:30px;min-height:30px;padding:0!important;border-radius:999px!important;display:grid;place-items:center;font-size:16px;font-weight:700;line-height:1}
+.dc-sport-h-acts{display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.dc-sport-col{
+  width:28px;height:28px;border-radius:999px;border:1px solid var(--lg-rim);
+  background:var(--glass-3);color:var(--muted);display:grid;place-items:center;
+  font-size:13px;cursor:pointer;padding:0;
+}
+/* Встроенная форма тренировки прямо внутри расширенной карточки спорта */
+.dc-sport.is-expanded .dc-wk-top{flex:0 0 auto;margin:-2px 0 0}
+.dc-sport.is-expanded .wk-prog{margin:0;padding:7px 10px;border-radius:14px}
+.dc-sport.is-expanded .wp-bar i{background:var(--sport)}
+.dc-sport.is-expanded .wk-prog.is-complete .wp-bar i{background:var(--money)!important}
+.dc-sport.is-expanded .dc-wk-scroll{padding-right:2px}
+.dc-sport.is-expanded #wk .wk-prog{display:none}
+.dc-sport.is-expanded .wk-list{display:grid;gap:8px}
+.dc-sport.is-expanded .blk{
+  margin:0;border-radius:16px;padding:0;
+  background:color-mix(in srgb,var(--glass-2) 92%,transparent);
+  border:1px solid color-mix(in srgb,var(--sport) 24%,var(--lg-rim));
+}
+.dc-sport.is-expanded details.blk.blk-f>summary{padding:9px 11px;gap:6px}
+.dc-sport.is-expanded .blk:not(.blk-f){padding:9px 10px}
+.dc-sport.is-expanded .exl{padding:6px 10px 4px;gap:6px}
+.dc-sport.is-expanded .sets{padding:4px 8px 9px;gap:5px}
+.dc-sport.is-expanded .round{gap:5px}
+.dc-sport.is-expanded .set{gap:4px}
+.dc-sport.is-expanded .set .sl{min-width:18px;font-size:11.5px}
+.dc-sport.is-expanded .stp{min-width:0;flex:1}
+.dc-sport.is-expanded .stp input{min-width:34px;padding:5px 2px;font-size:14.5px}
+.dc-sport.is-expanded .stp .sb{width:28px;min-width:28px;height:32px;font-size:16px}
+.dc-sport.is-expanded .set .sb.drop{min-width:30px;padding:0 4px;height:32px}
+.dc-sport.is-expanded .note{font-size:11.5px;margin:8px 2px 2px;line-height:1.35}
+.dc-sport.is-expanded .set-add{padding:2px 2px 0}
+.dc-sport.is-expanded details.blk.cxo>summary{padding:9px 11px}
+
+/* Кнопка подготовки к наряду и чек-лист вещей в наряд */
+.duty-prep-btn{cursor:pointer;border-color:color-mix(in srgb,var(--sport) 40%,var(--lg-rim))!important}
+.duty-prep-btn .s{font:700 12.5px var(--f-mono);color:var(--sport);white-space:nowrap}
+.dp-prog{display:flex;align-items:center;gap:10px;margin:10px 0 12px}
+.dp-bar{flex:1;height:6px;border-radius:999px;background:color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}
+.dp-bar i{display:block;height:100%;border-radius:999px;background:var(--sport);transition:width .28s var(--ease-out)}
+.dp-prog.all .dp-bar i{background:var(--money)}
+.dp-prog span{font:700 12px var(--f-mono);color:var(--muted);white-space:nowrap}
+.dp-list{display:grid;gap:7px}
+.dp-item{
+  display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:center;
+  width:100%;text-align:left;padding:11px 13px;border-radius:15px;cursor:pointer;
+  border:1px solid var(--lg-rim);background:var(--glass-2);color:var(--ink);font:500 15px/1.3 var(--f-body);
+  transition:opacity .18s var(--ease-out), transform .14s var(--ease-out);
+}
+.dp-item:active{transform:scale(.985)}
+.dp-item .dp-cb{
+  width:22px;height:22px;border-radius:7px;border:1.8px solid var(--sport);
+  display:grid;place-items:center;font-size:13px;font-weight:800;color:#fff;
+  transition:background-color .16s,border-color .16s;
+}
+.dp-item.on{opacity:.62}
+.dp-item.on .dp-cb{background:var(--money);border-color:var(--money)}
+.dp-item.on .dp-tx{text-decoration:line-through;color:var(--muted)}
+.dp-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:12px}
+.dp-add input{min-height:40px;border-radius:14px}
 
 /* ===== iPhone-style перетаскивание (как выделение текста и перенос в другое окно) ===== */
 .td-i.drag-arming{transform:scale(.97);transition:transform .16s var(--ease-out)}
@@ -2172,13 +2248,19 @@ details.blk.cxo>:not(summary){margin-inline:10px}
 
 /* Плавное каскадное появление контента при переходе между вкладками (без резких скачков) */
 @keyframes tabFadeIn{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+@keyframes tabSlideL{from{opacity:0;transform:translate3d(22px,0,0)}to{opacity:1;transform:none}}
+@keyframes tabSlideR{from{opacity:0;transform:translate3d(-22px,0,0)}to{opacity:1;transform:none}}
 @keyframes calExpand{from{opacity:0;transform:translate3d(0,6px,0) scale(.985)}to{opacity:1;transform:none}}
+.tab{transition:transform .24s var(--ease-out)}
+.tab.tab-swiping{transition:none!important}
 .tab.tab-enter>*{animation:tabFadeIn .3s var(--ease-out) backwards}
-.tab.tab-enter>*:nth-child(1){animation-delay:0ms}
-.tab.tab-enter>*:nth-child(2){animation-delay:32ms}
-.tab.tab-enter>*:nth-child(3){animation-delay:64ms}
-.tab.tab-enter>*:nth-child(4){animation-delay:96ms}
-.tab.tab-enter>*:nth-child(n+5){animation-delay:120ms}
+.tab.tab-enter-l>*{animation:tabSlideL .26s var(--ease-out) backwards}
+.tab.tab-enter-r>*{animation:tabSlideR .26s var(--ease-out) backwards}
+.tab.tab-enter>*:nth-child(1),.tab.tab-enter-l>*:nth-child(1),.tab.tab-enter-r>*:nth-child(1){animation-delay:0ms}
+.tab.tab-enter>*:nth-child(2),.tab.tab-enter-l>*:nth-child(2),.tab.tab-enter-r>*:nth-child(2){animation-delay:28ms}
+.tab.tab-enter>*:nth-child(3),.tab.tab-enter-l>*:nth-child(3),.tab.tab-enter-r>*:nth-child(3){animation-delay:56ms}
+.tab.tab-enter>*:nth-child(4),.tab.tab-enter-l>*:nth-child(4),.tab.tab-enter-r>*:nth-child(4){animation-delay:84ms}
+.tab.tab-enter>*:nth-child(n+5),.tab.tab-enter-l>*:nth-child(n+5),.tab.tab-enter-r>*:nth-child(n+5){animation-delay:108ms}
 #tab-cal.cal-expand{transform-origin:top right;animation:calExpand .24s var(--ease-out)}
 
 /* Деликатный переход вглубь без тяжёлого blur на весь документ (60/120fps на iPhone) */
@@ -2525,6 +2607,6 @@ body[data-tab="deals"]{--accent:#2563EB}
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261230b"></script>
+<script src="app.js?v=20261230c"></script>
 </body>
 </html>

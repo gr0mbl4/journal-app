@@ -1403,8 +1403,63 @@ function workoutHasAnyValue(i) {
   if (log && blocksHaveAnyValue(log.blocks, false)) return true;
   return false;
 }
+function wkRoot() {
+  const sh = $('#sheet');
+  if (sh && !sh.hidden) { const w = sh.querySelector('#wk'); if (w) return w; }
+  const ds = document.getElementById('deck-stage');
+  return (ds && ds.querySelector('#wk')) || document.getElementById('wk');
+}
+function wkEl(id) {
+  const r = wkRoot();
+  if (r) { const el = r.querySelector('#' + CSS.escape(id)); if (el) return el; }
+  return document.getElementById(id);
+}
+function activeSportCtx(wantId) {
+  const sh = $('#sheet');
+  if (sh && !sh.hidden && S.cur && S.cur.type === 'sport' && (!wantId || S.cur.id === wantId)) return S.cur;
+  if (S.inlineSport && (!wantId || S.inlineSport.id === wantId)) return S.inlineSport;
+  if (S.cur && S.cur.type === 'sport' && (!wantId || S.cur.id === wantId)) return S.cur;
+  return null;
+}
+function syncInlineSportChrome(id, done, total) {
+  const card = document.querySelector(`.dc-card.dc-sport[data-sport-card="${CSS.escape(id)}"]`);
+  if (!card) return;
+  const i = findInst(id);
+  const ses = (S.inlineSport && S.inlineSport.id === id && S.inlineSport.ses) || (i ? sessionFor(i) : null);
+  if (done == null || total == null) {
+    const p = i && ses ? workoutProgressStats(i, ses) : { done: 0, total: 0, pct: 0 };
+    done = p.done; total = p.total;
+  }
+  const pct = total ? Math.round(done / total * 100) : 0;
+  const active = i ? workoutHasAnyValue(i) : false;
+  card.classList.toggle('is-active', active);
+  card.classList.toggle('is-complete', total > 0 && done >= total);
+  const topProg = card.querySelector('.dc-wk-top .wk-prog');
+  if (topProg) {
+    topProg.classList.toggle('is-complete', total > 0 && done >= total);
+    topProg.innerHTML = `<span class="wp-bar"><i style="width:${pct}%"></i></span><span class="wp-t">${done} из ${total}</span>`;
+  }
+  const badgeSlot = card.querySelector('[data-sp-badge]');
+  if (badgeSlot && i && !i.state) {
+    badgeSlot.innerHTML = active
+      ? `<span class="dc-live"><span class="live-dot" aria-hidden="true"></span>Идёт · ${done}/${total}</span>`
+      : (total ? `<span class="dc-cnt">${done}/${total}</span>` : '');
+  }
+  const colBtn = card.querySelector('[data-action="sport-collapse"]');
+  if (colBtn) colBtn.hidden = active;
+  const tab = document.querySelector(`#deck-tabs .dt-tab[data-card="sport-${CSS.escape(id)}"]`);
+  if (tab) {
+    const nEl = tab.querySelector('.dt-n');
+    if (nEl) nEl.textContent = active ? `${done}/${total}` : (total ? String(total) : '');
+    let dot = tab.querySelector('.live-dot');
+    if (active && !dot) {
+      dot = document.createElement('span'); dot.className = 'live-dot'; dot.setAttribute('aria-hidden', 'true');
+      tab.insertBefore(dot, tab.firstChild);
+    } else if (!active && dot) dot.remove();
+  }
+}
 function workoutForm(i, ses) {
-  const c = S.cur && S.cur.type === 'sport' && S.cur.id === i.id ? S.cur : { rows: {}, times: {} };
+  const c = activeSportCtx(i.id) || { rows: {}, times: {} };
   c.rows = c.rows || {}; c.times = c.times || {};
   const { log, draft, src } = wkSrc(i);
   const val = (bi, ei) => (src && src[bi] && src[bi].ex && src[bi].ex[ei]) || null;
@@ -1480,7 +1535,7 @@ function workoutForm(i, ses) {
 }
 let lastWkDone = -1;
 function wkProgress() {
-  const box = document.getElementById('wk'); if (!box) return;
+  const box = wkRoot(); if (!box) return;
   let done = 0, total = 0;
   box.querySelectorAll('.blk').forEach(bl => {
     let bd = 0, bt = 0;
@@ -1511,25 +1566,29 @@ function wkProgress() {
     bl.classList.toggle('full', bt > 0 && bd >= bt);
     done += bd; total += bt;
   });
-  const p = document.getElementById('wk-prog'); if (!p) return;
+  const p = box.querySelector('#wk-prog') || document.getElementById('wk-prog');
   const pct = total ? Math.round(done / total * 100) : 0;
-  p.classList.toggle('is-complete', total > 0 && done >= total);
-  p.innerHTML = `<span class="wp-bar"><i style="width:${pct}%"></i></span><span class="wp-t">${done} из ${total}</span>`;
-  if (lastWkDone >= 0 && done !== lastWkDone) {
-    const tEl = p.querySelector('.wp-t');
-    if (tEl) { tEl.classList.remove('num-pop'); void tEl.offsetWidth; tEl.classList.add('num-pop'); }
+  if (p) {
+    p.classList.toggle('is-complete', total > 0 && done >= total);
+    p.innerHTML = `<span class="wp-bar"><i style="width:${pct}%"></i></span><span class="wp-t">${done} из ${total}</span>`;
+    if (lastWkDone >= 0 && done !== lastWkDone) {
+      const tEl = p.querySelector('.wp-t');
+      if (tEl) { tEl.classList.remove('num-pop'); void tEl.offsetWidth; tEl.classList.add('num-pop'); }
+    }
   }
+  const inlineId = box.dataset && box.dataset.inlineSport;
+  if (inlineId) syncInlineSportChrome(inlineId, done, total);
   lastWkDone = done;
 }
 function collectLog(ses) {
   let any = false;
-  const c = S.cur && S.cur.type === 'sport' ? S.cur : { times: {} };
-  const num = id => { const el = document.getElementById(id); return el ? numOrNull(el.value) : null; };
+  const c = activeSportCtx() || { times: {} };
+  const num = id => { const el = wkEl(id); return el ? numOrNull(el.value) : null; };
   const inst = c.id ? findInst(c.id) : null;
-  const blocks = ses.blocks.map((b, bi) => b.type === 'Круг' && document.getElementById(`cxp-${bi}-reps`) ? (() => {
+  const blocks = ses.blocks.map((b, bi) => b.type === 'Круг' && wkEl(`cxp-${bi}-reps`) ? (() => {
     const cx = {}; CXP.forEach(([f]) => { const v = num(`cxp-${bi}-${f}`); if (v != null) cx[f] = v; });
-    const noteEl = document.getElementById(`cxn-${bi}`), note = noteEl ? noteEl.value.trim() : '';
-    const doneEl = document.getElementById(`cxd-${bi}`), done = !!(doneEl && doneEl.checked);
+    const noteEl = wkEl(`cxn-${bi}`), note = noteEl ? noteEl.value.trim() : '';
+    const doneEl = wkEl(`cxd-${bi}`), done = !!(doneEl && doneEl.checked);
     if (Object.keys(cx).length || note || done) any = true;
     const ex = (b.ex || []).map(x => ({ name: x.name, log: 'cx' })).concat(cxOnce(inst).filter(o => o.bi === bi).map(o => ({ name: o.name, log: 'cx', once: true })));
     const o = { type: 'Круг', ex, cx }; if (b.title) o.title = b.title; if (note) o.note = note; if (done) o.done = true;
@@ -1539,14 +1598,14 @@ function collectLog(ses) {
     const o = { name: x.name, log: x.log || 'check' };
     if (o.log === 'wr' || o.log === 'r') {
       const sets = [];
-      for (let r = 1; document.getElementById(`lg-${bi}-${ei}-${r}-r`) || document.getElementById(`lg-${bi}-${ei}-${r}-rl`); r++) {
+      for (let r = 1; wkEl(`lg-${bi}-${ei}-${r}-r`) || wkEl(`lg-${bi}-${ei}-${r}-rl`); r++) {
         const k = `${bi}-${ei}-${r}`;
         const w = num(`lg-${k}-w`);
-        const hasLr = !!document.getElementById(`lg-${k}-rl`);
+        const hasLr = !!wkEl(`lg-${k}-rl`);
         const rl = hasLr ? num(`lg-${k}-rl`) : null, rrh = hasLr ? num(`lg-${k}-rr`) : null;
         const rr = hasLr ? ((rl != null || rrh != null) ? (rl || 0) + (rrh || 0) : null) : num(`lg-${k}-r`);
         const drops = [];
-        for (let j = 0; document.getElementById(`lg-${k}-d${j}-r`); j++) {
+        for (let j = 0; wkEl(`lg-${k}-d${j}-r`); j++) {
           const dw = num(`lg-${k}-d${j}-w`), dr = num(`lg-${k}-d${j}-r`);
           const d = {}; if (dw != null) d.w = dw; if (dr != null) d.r = dr; drops.push(d);
         }
@@ -1563,16 +1622,16 @@ function collectLog(ses) {
       while (sets.length && sets[sets.length - 1] == null) sets.pop();
       o.sets = sets;
     } else if (o.log === 'check') {
-      const el = document.getElementById(`lg-${bi}-${ei}-c`); o.done = !!(el && el.checked); if (o.done) any = true;
+      const el = wkEl(`lg-${bi}-${ei}-c`); o.done = !!(el && el.checked); if (o.done) any = true;
     } else if (o.log === 'note') {
-      const el = document.getElementById(`lg-${bi}-${ei}-n`); o.note = el ? el.value.trim() : ''; if (o.note) any = true;
+      const el = wkEl(`lg-${bi}-${ei}-n`); o.note = el ? el.value.trim() : ''; if (o.note) any = true;
     }
     return o;
   }) }));
   return { blocks, any };
 }
 function saveDraftNow(touched) {
-  const c = S.cur; if (!c || c.type !== 'sport') return;
+  const c = activeSportCtx(); if (!c || !c.ses) return;
   clearTimeout(draftT);
   if (touched) c.touched = true;
   const prev = LS.get('bj-draft-' + c.id) || {};
@@ -1582,46 +1641,48 @@ function saveDraftNow(touched) {
   // на сохранение драфта: пустые дропы оставляем, чтобы строка не пропала
   LS.set('bj-draft-' + c.id, { blocks: lg.blocks, touched: isTouched });
   if (isTouched) {
-    if (!wasActive) S.deckCard = 'sport-' + c.id;
-    S.dirty.add('plan');
+    if (!wasActive) { S.deckCard = 'sport-' + c.id; S.inlineOpen = c.id; }
+    if (c.inline) syncInlineSportChrome(c.id);
+    else S.dirty.add('plan');
   }
 }
 function markSetTime(k) {
-  const c = S.cur; if (!c || c.type !== 'sport') return;
+  const c = activeSportCtx(); if (!c) return;
   const m = /^(\d+-\d+-\d+)/.exec(k || ''); if (!m) return;
   c.times = c.times || {};
   if (!c.times[m[1]]) c.times[m[1]] = nowT();
 }
 function rerenderWk() {
-  const c = S.cur; if (!c || c.type !== 'sport') return;
+  const c = activeSportCtx(); if (!c) return;
   const i = findInst(c.id); if (!i) return;
-  const box = document.getElementById('wk'); if (!box) return;
+  const box = wkRoot(); if (!box) return;
   box.innerHTML = workoutForm(i, c.ses);
   wkProgress();
+  if (c.inline) wireCardScrollFades();
 }
 function stepBase(k, f) {
-  const el = document.getElementById(`lg-${k}-${f}`); if (!el) return null;
+  const el = wkEl(`lg-${k}-${f}`); if (!el) return null;
   const m = /^(\d+)-(\d+)-(\d+)(?:-d(\d+))?$/.exec(k); if (!m) return null;
   const [, bi, ei, r, dj] = m;
   if (dj != null) {
-    const main = numOrNull((document.getElementById(`lg-${bi}-${ei}-${r}-${f}`) || {}).value);
+    const main = numOrNull((wkEl(`lg-${bi}-${ei}-${r}-${f}`) || {}).value);
     if (f === 'w' && main != null) { const st = wStepFor(bi, ei); return Math.max(0, Math.round((main - Math.max(st, Math.round(main * 0.2 / st) * st)) * 100) / 100); }
     return numOrNull(el.placeholder);
   }
   const ph = numOrNull(el.placeholder);
-  const prevRow = Number(r) > 1 ? numOrNull((document.getElementById(`lg-${bi}-${ei}-${Number(r) - 1}-${f}`) || {}).value) : null;
+  const prevRow = Number(r) > 1 ? numOrNull((wkEl(`lg-${bi}-${ei}-${Number(r) - 1}-${f}`) || {}).value) : null;
   if (f === 'w') return prevRow != null ? prevRow : ph;
   return ph != null ? ph : prevRow;
 }
 function wStepFor(bi, ei) {
-  const c = S.cur; if (!c || !c.ses) return 2.5;
+  const c = activeSportCtx(); if (!c || !c.ses) return 2.5;
   const x = ((c.ses.blocks[bi] || {}).ex || [])[ei]; if (!x) return 2.5;
   c.steps = c.steps || {};
   if (c.steps[x.name] == null) c.steps[x.name] = wStep(x.name);
   return c.steps[x.name];
 }
 function stepSet(k, f, d) {
-  const el = document.getElementById(`lg-${k}-${f}`); if (!el) return;
+  const el = wkEl(`lg-${k}-${f}`); if (!el) return;
   let v = numOrNull(el.value);
   if (v == null) {
     const base = stepBase(k, f);
@@ -1632,7 +1693,8 @@ function stepSet(k, f, d) {
     v = Math.max(0, Math.round((v + d * st) * 100) / 100);
   }
   el.value = String(v);
-  if (S.cur && S.cur.type === 'sport') S.cur.touched = true;
+  const c = activeSportCtx();
+  if (c) c.touched = true;
   markSetTime(k);
   clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 250);
   wkProgress();
@@ -1902,7 +1964,59 @@ const WORK_SAT = { '2027-02-20': true };
 function holiday(d) { return HOLI[d] || null; }
 function isWorkday(d) { if (WORK_SAT[d]) return true; const w = dow(d); return w >= 1 && w <= 5 && !HOLI[d]; }
 
-/* ---------- наряды, отпуск, больничный ---------- */
+/* ---------- наряды, отпуск, больничный и список вещей в наряд ---------- */
+const DUTY_PACK_DEF = [
+  'Книга',
+  '2 контейнера еды',
+  'Перекус',
+  '2 яблока',
+  'Беруши',
+  'Маска для сна',
+  'Вода 2 л',
+  'Перевести будильники'
+];
+function dutyPackAll() { return LS.get('bj-duty-pack') || {}; }
+function dutyPackRec(d) {
+  const all = dutyPackAll();
+  const r = all[d] || {};
+  return { done: Array.isArray(r.done) ? r.done : [], extra: Array.isArray(r.extra) ? r.extra : [] };
+}
+function dutyPackItems(d) {
+  const r = dutyPackRec(d);
+  return DUTY_PACK_DEF.concat(r.extra);
+}
+function dutyPackStats(d) {
+  const items = dutyPackItems(d), st = new Set(dutyPackRec(d).done);
+  return { done: items.filter(t => st.has(t)).length, total: items.length };
+}
+function openDutyPack(d, keepScroll) {
+  d = d || today();
+  const items = dutyPackItems(d), doneSet = new Set(dutyPackRec(d).done);
+  const doneCnt = items.filter(t => doneSet.has(t)).length, tot = items.length;
+  const pct = tot ? Math.round(doneCnt / tot * 100) : 0;
+  const allDone = tot > 0 && doneCnt >= tot;
+  S.cur = { type: 'duty-pack', d };
+  const mealNote = isWorkday(d) ? 'Обед в столовой, ужин взять с собой.' : 'Выходной: столовая закрыта — еду взять с собой на весь день.';
+  openSheet(`<div class="sh-eyebrow"><span class="tag duty">Наряд · ${esc(short(d))}</span></div>
+    <h2 class="sh-title">Список вещей в наряд</h2>
+    <p class="sh-meta">${esc(mealNote)}</p>
+    <div class="dp-prog${allDone ? ' all' : ''}"><span class="dp-bar"><i style="width:${pct}%"></i></span><span>${doneCnt} / ${tot}</span></div>
+    ${allDone ? '<div class="callout ok" style="margin:0 0 10px">Всё собрано к наряду ✓</div>' : ''}
+    <div class="dp-list">${items.map((txt, idx) => {
+      const on = doneSet.has(txt);
+      return `<button type="button" class="dp-item${on ? ' on' : ''}" data-action="dp-tog" data-date="${esc(d)}" data-idx="${idx}"><span class="dp-cb">${on ? '✓' : ''}</span><span class="dp-tx">${esc(txt)}</span></button>`;
+    }).join('')}</div>
+    <div class="dp-add"><input id="dp-new" placeholder="+ добавить вещь" autocapitalize="sentences"><button type="button" class="btn sm" data-action="dp-add" data-date="${esc(d)}">+</button></div>
+    ${doneCnt ? `<div class="sh-acts"><button type="button" class="btn block" data-action="dp-reset" data-date="${esc(d)}">Сбросить отметки</button></div>` : ''}`, keepScroll);
+}
+function dutyPackSaveRec(d, rec) {
+  const all = dutyPackAll();
+  all[d] = rec;
+  // Храним последние 12 дат
+  Object.keys(all).sort().slice(0, -12).forEach(k => delete all[k]);
+  LS.set('bj-duty-pack', all);
+  if (S.tab === 'plan') refreshPlanStage();
+}
 function dutyOn(d) { return (S.duties || {})[d] || null; }
 function afterDuty(d) { return !!dutyOn(addDays(d, -1)); }
 // подготовка: накануне наряда с пн–пт (день перед ним), для наряда в сб или вс — пятница
@@ -1919,7 +2033,10 @@ function scheduleRows(d) {
   if (h) rows.push(`<div class="row slim"><span class="tag hol">Праздник</span><span class="rb"><span class="t">${esc(h)}</span></span></div>`);
   if (a) rows.push(`<button type="button" class="row slim" data-action="absence" data-id="${esc(a.id)}"><span class="tag abs">${ABS[a.type] || 'Отпуск'}</span><span class="rb"><span class="t">${dm(a.from)} – ${dm(a.to)}</span>${a.note ? `<span class="m">${esc(a.note)}</span>` : ''}</span></button>`);
   if (du) rows.push(`<button type="button" class="row slim" data-action="day" data-date="${d}"><span class="tag duty">Наряд</span><span class="rb"><span class="t">08:30 → 09:00 ${dm(addDays(d, 1))}</span><span class="m">${isWorkday(d) ? 'Обед в столовой, ужин взять с собой' : 'Столовая закрыта — еду с собой'}</span></span></button>`);
-  if (pr) rows.push(`<div class="row slim"><span class="tag duty soft">Подготовка</span><span class="rb"><span class="t">После обеда свободно</span><span class="m">Наряд ${short(pr)}${isWorkday(d) ? ' · пообедать в столовой и уйти' : ''}</span></span></div>`);
+  if (pr) {
+    const pk = dutyPackStats(pr);
+    rows.push(`<button type="button" class="row slim duty-prep-btn" data-action="duty-pack" data-date="${pr}"><span class="tag duty soft">Подготовка</span><span class="rb"><span class="t">После обеда свободно · вещи в наряд</span><span class="m">Наряд ${short(pr)}${isWorkday(d) ? ' · пообедать в столовой и уйти' : ''}</span></span><span class="s">${pk.done}/${pk.total} ›</span></button>`);
+  }
   if (afterDuty(d)) rows.push(`<div class="row slim"><span class="tag duty soft">После наряда</span><span class="rb"><span class="t">Свободен с 09:00</span></span></div>`);
   return rows;
 }
@@ -3037,7 +3154,7 @@ function renderPlan() {
   const bn = $('#plan-banner'), st = $('#plan-stats'), tl = $('#plan-tails'), dy = $('#plan-days');
   renderSleep();
   if (!isReady()) { bn.innerHTML = bannerHtml(); st.innerHTML = tl.innerHTML = dy.innerHTML = ''; return; }
-  const banners = cuTodayHtml() + newsCardHtml() + pagesCardHtml() + notesReminderHtml() + reviewCardHtml(); bn.innerHTML = '';
+  const banners = newsCardHtml() + notesReminderHtml() + reviewCardHtml(); bn.innerHTML = '';
   const study = buildStudy(); S.studyCache = study;
   const sport = buildSport(); S.sportList = sport;
   const t = today();
@@ -3073,6 +3190,14 @@ function renderPlan() {
   wireDateStrip(!S.stripInit);
   S.stripInit = true;
   wirePlanDeck();
+  const selSports = sport.filter(i => i.eff === S.planDate);
+  if (selSports.length) {
+    const mks = [monthKey(S.planDate), monthShift(monthKey(S.planDate), -1)];
+    if (mks.some(mk => !S.workouts[mk]) && !S.wkPrefetching) {
+      S.wkPrefetching = true;
+      ensureWorkouts(mks).then(() => { S.wkPrefetching = false; if (S.tab === 'plan') refreshPlanStage(); }).catch(() => { S.wkPrefetching = false; });
+    }
+  }
 }
 
 /* ---------- главный экран: свайп-календарь, карточки На работе / Дома / Тренировка и слайды ---------- */
@@ -3210,21 +3335,72 @@ function sportCardHtml(i, posIdx, isDeck) {
     (ses.blocks || []).forEach(b => (b.ex || []).forEach(x => { if (!/^бассейн$/i.test(x.name)) names.push(x.name); }));
   } catch (_) {}
   const active = workoutHasAnyValue(i);
-  const prog = ses ? workoutProgressStats(i, ses) : { done: 0, total: 0, pct: 0 };
   const isDone = i.state === 'done' || i.state === 'other';
   const isSkip = i.state === 'skipped';
+  const expanded = isDeck && (active || S.inlineOpen === i.id);
+  const prog = ses ? workoutProgressStats(i, ses) : { done: 0, total: 0, pct: 0 };
   const badge = active ? `<span class="dc-live"><span class="live-dot" aria-hidden="true"></span>Идёт · ${prog.done}/${prog.total}</span>`
     : isDone ? `<span class="dc-cnt">Готово ✓</span>`
     : isSkip ? `<span class="dc-cnt">Пропуск</span>`
-    : prog.total ? `<span class="dc-cnt">${prog.total} подх.</span>` : '';
+    : prog.total ? `<span class="dc-cnt">${expanded ? `${prog.done}/${prog.total}` : `${prog.total} подх.`}</span>` : '';
+
+  if (expanded && ses) {
+    if (!S.inlineSport || S.inlineSport.id !== i.id || S.inlineSport.ses.key !== ses.key) {
+      S.inlineSport = { type: 'sport', id: i.id, ses, rows: {}, times: {}, inline: true, touched: active };
+    } else {
+      S.inlineSport.ses = ses;
+    }
+    const pct = isDone ? 100 : prog.pct;
+    const formHtml = workoutForm(i, ses);
+    const footBtns = i.state === 'skipped'
+      ? `<button type="button" class="btn sport dc-sport-go" data-action="sp-restore" data-id="${esc(i.id)}">Отметить сделанной</button>`
+      : i.state
+        ? `<button type="button" class="btn sport dc-sport-go" data-action="sp-save-log" data-id="${esc(i.id)}">Сохранить подходы</button>`
+        : `<button type="button" class="btn sport dc-sport-go" data-action="sp-done" data-id="${esc(i.id)}">Закончить ✓</button><button type="button" class="btn sm" data-action="sp-save-log" data-id="${esc(i.id)}">Сохранить</button>`;
+    return `<section class="dc-card dc-sport is-expanded${isDeck ? ' deck-card' : ''}${active ? ' is-active' : ''}${isDone ? ' is-complete' : ''}" data-card-id="sport-${esc(i.id)}" data-sport-card="${esc(i.id)}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
+      <div class="dc-h"><span class="dc-ic">${ico('dumb')}</span><span class="dc-ht"><b>${esc(sportShort(i))}</b><small>${esc(i.state === 'other' ? (i.note || 'сделал другое') : (i.sub || (ses && ses.title) || ''))}</small></span><span class="dc-sport-h-acts"><span data-sp-badge>${badge}</span><button type="button" class="btn sm dc-sport-opts" data-action="sport" data-id="${esc(i.id)}" aria-label="Настройки, перенос и фото">⋯</button><button type="button" class="dc-sport-col" data-action="sport-collapse" data-id="${esc(i.id)}" aria-label="Свернуть карточку"${active ? ' hidden' : ''}>▴</button></span></div>
+      <div class="dc-wk-top"><div class="wk-prog${prog.total > 0 && prog.done >= prog.total ? ' is-complete' : ''}"><span class="wp-bar"><i style="width:${pct}%"></i></span><span class="wp-t">${prog.done} из ${prog.total}</span></div></div>
+      <div class="dc-scroll-wrap"><div class="dc-scroll dc-wk-scroll"><div id="wk" data-inline-sport="${esc(i.id)}">${formHtml}</div></div></div>
+      <div class="dc-sport-foot">${footBtns}</div>
+    </section>`;
+  }
+
   const chips = names.length ? `<div class="dc-sport-ex">${names.map(n => `<span class="dc-sport-chip">${esc(n)}</span>`).join('')}</div>` : '';
   const btnText = active ? 'Продолжить тренировку' : isDone ? 'Открыть результаты' : 'Начать тренировку';
   return `<section class="dc-card dc-sport${isDeck ? ' deck-card' : ''}${active ? ' is-active' : ''}${isDone ? ' is-complete' : ''}" data-card-id="sport-${esc(i.id)}" data-sport-card="${esc(i.id)}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
-    <div class="dc-h"><span class="dc-ic">${ico('dumb')}</span><span class="dc-ht"><b>${esc(sportShort(i))}</b><small>${esc(i.state === 'other' ? (i.note || 'сделал другое') : (i.sub || (ses && ses.title) || ''))}</small></span>${badge}</div>
+    <div class="dc-h"><span class="dc-ic">${ico('dumb')}</span><span class="dc-ht"><b>${esc(sportShort(i))}</b><small>${esc(i.state === 'other' ? (i.note || 'сделал другое') : (i.sub || (ses && ses.title) || ''))}</small></span><span data-sp-badge>${badge}</span></div>
     ${(active || isDone) && prog.total ? `<div class="dc-bar"><i style="width:${isDone ? 100 : prog.pct}%"></i></div>` : ''}
     <div class="dc-scroll-wrap"><div class="dc-scroll">${chips}</div></div>
-    <div class="dc-sport-foot"><button type="button" class="btn sport dc-sport-go" data-action="sport" data-id="${esc(i.id)}">${btnText}</button>${!i.state ? `<button type="button" class="btn sm" data-action="sp-done" data-id="${esc(i.id)}" aria-label="Отметить тренировку сделанной">✓</button>` : ''}</div>
+    <div class="dc-sport-foot"><button type="button" class="btn sport dc-sport-go" data-action="sport-inline" data-id="${esc(i.id)}">${btnText}</button><button type="button" class="btn sm dc-sport-opts" data-action="sport" data-id="${esc(i.id)}" aria-label="Настройки, перенос и фото">⋯</button>${!i.state ? `<button type="button" class="btn sm" data-action="sp-done" data-id="${esc(i.id)}" aria-label="Отметить тренировку сделанной">✓</button>` : ''}</div>
   </section>`;
+}
+async function expandInlineSport(id) {
+  const i = findInst(id); if (!i) return;
+  S.inlineOpen = id;
+  S.deckCard = 'sport-' + id;
+  refreshPlanStage();
+  const mks = [monthKey(i.eff), monthShift(monthKey(i.eff), -1)];
+  if (mks.some(mk => !S.workouts[mk])) {
+    await ensureWorkouts(mks);
+    if (S.inlineOpen === id && S.tab === 'plan') refreshPlanStage();
+  }
+}
+function collapseInlineSport(id) {
+  const i = findInst(id);
+  if (i && workoutHasAnyValue(i)) return;
+  if (S.inlineSport && S.inlineSport.id === id) { try { saveDraftNow(false); } catch (_) {} }
+  S.inlineOpen = '';
+  S.inlineSport = null;
+  refreshPlanStage();
+}
+function syncDeckHeight(stage) {
+  stage = stage || document.getElementById('deck-stage');
+  if (!stage) return;
+  const front = stage.querySelector('.deck-card[data-pos="0"]');
+  const exp = !!(front && front.classList.contains('dc-sport') && front.classList.contains('is-expanded'));
+  stage.classList.toggle('has-expanded-sport', exp);
+  const ps = document.getElementById('plan-stage');
+  if (ps) ps.classList.toggle('sport-expanded', exp);
 }
 function payStripHtml(d) {
   const payRows = regularRows(d).concat(plannedRows(d), graceRows(d));
@@ -3291,7 +3467,9 @@ function dayStageHtml(d, study, sport) {
   const head = `<div class="day-bar"><div class="day-title"><b>${esc(dayName(d))}</b><small>${esc(longDate(d))}${restDay(d) ? ' · чистый' : ''}</small></div>${d !== t ? '<button type="button" class="day-back-btn" data-action="plan-today">← Сегодня</button>' : ''}<button type="button" class="more" data-action="day" data-date="${d}" aria-label="День ${short(d)}">${DOTS}</button></div>`;
   const tabs = `<div class="deck-tabs" id="deck-tabs" role="tablist" aria-label="Разделы дня"><span class="dt-pill" id="dt-pill" aria-hidden="true"></span>${deck.map((c, idx) => `<button type="button" class="dt-tab ${c.cls}${idx === curIdx ? ' on' : ''}" role="tab" data-action="deck-go" data-card="${esc(c.id)}"${c.dropPlace ? ` data-drop-place="${c.dropPlace}"` : ''} aria-selected="${idx === curIdx}">${c.live ? '<span class="live-dot" aria-hidden="true"></span>' : ''}<span class="dt-ic">${ico(c.icon)}</span><span class="dt-l">${esc(c.label)}</span>${c.badge ? `<span class="dt-n">${esc(c.badge)}</span>` : ''}</button>`).join('')}</div>`;
   const cardsHtml = deck.map((c, idx) => c.render((idx - curIdx + deck.length) % deck.length)).join('');
-  const stage = `<div class="deck-stage" id="deck-stage" data-deck-date="${d}">${cardsHtml}</div>`;
+  const frontIsExp = !!(deck[curIdx] && deck[curIdx].id.startsWith('sport-') && (activeSports.some(s => 'sport-' + s.id === deck[curIdx].id) || ('sport-' + (S.inlineOpen || '')) === deck[curIdx].id));
+  if (!sports.some(s => workoutHasAnyValue(s) || S.inlineOpen === s.id)) S.inlineSport = null;
+  const stage = `<div class="deck-stage${frontIsExp ? ' has-expanded-sport' : ''}" id="deck-stage" data-deck-date="${d}">${cardsHtml}</div>`;
   return head + tabs + stage + payStripHtml(d);
 }
 function positionDeckPill(animate) {
@@ -3369,6 +3547,7 @@ function applyDeckPositions(stage, orderIds, activeId) {
     b.setAttribute('aria-selected', String(on));
   });
   positionDeckPill(true);
+  syncDeckHeight(stage);
   wireCardScrollFades();
 }
 function deckOrderOf(stage) {
@@ -3395,20 +3574,27 @@ function deckGoTo(cardId, swipeDir) {
   curEl.style.opacity = '0';
   nextEl.style.transform = 'translate3d(0,0,0) scale(1)';
   nextEl.style.opacity = '1';
+  const nextExp = nextEl.classList.contains('dc-sport') && nextEl.classList.contains('is-expanded');
+  stage.classList.toggle('has-expanded-sport', nextExp);
+  const ps = document.getElementById('plan-stage'); if (ps) ps.classList.toggle('sport-expanded', nextExp);
   clearTimeout(S.deckT);
   S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId), 210);
 }
 function wirePlanDeck() {
   const stage = document.getElementById('deck-stage');
+  syncDeckHeight(stage);
   wireCardScrollFades();
+  if (stage && stage.querySelector('#wk')) { lastWkDone = -1; wkProgress(); hydrateImages(stage); }
   requestAnimationFrame(() => positionDeckPill(false));
   if (!stage || stage.dataset.wired) return;
   stage.dataset.wired = '1';
-  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, front = null, incoming = null, order = [], curIdx = 0;
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, front = null, incoming = null, order = [], curIdx = 0, startedOnIn = false;
 
   const start = (cx, cy, target) => {
     if (DRAG.lift) return;
-    if (target && target.closest && target.closest('input, textarea, select, button.td-c, button.btn')) return;
+    if (target && target.closest && target.closest('textarea, select, button.td-c, button.btn')) return;
+    startedOnIn = !!(target && target.closest && target.closest('input, button.sb'));
+    if (startedOnIn && !(target && target.closest && target.closest('.dc-sport.is-expanded'))) return;
     order = deckOrderOf(stage);
     if (order.length < 2) return;
     curIdx = Math.max(0, order.indexOf(S.deckCard));
@@ -3421,11 +3607,15 @@ function wirePlanDeck() {
     if (!front || mode === 'v' || DRAG.lift) { if (DRAG.lift) cancel(); return; }
     const ddx = cx - x0, ddy = cy - y0;
     if (!mode) {
-      if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
-      if (Math.abs(ddx) > Math.abs(ddy) * 1.35) {
+      const thresh = startedOnIn ? 22 : 10;
+      const ratio = startedOnIn ? 1.65 : 1.35;
+      if (Math.abs(ddx) < thresh && Math.abs(ddy) < 10) return;
+      if (Math.abs(ddx) > Math.abs(ddy) * ratio && Math.abs(ddx) >= thresh) {
         mode = 'h';
+        if (startedOnIn && document.activeElement && document.activeElement.blur) document.activeElement.blur();
         front.classList.add('swiping');
-      } else { mode = 'v'; return; }
+      } else if (Math.abs(ddy) >= 10) { mode = 'v'; return; }
+      else return;
     }
     dx = ddx;
     const N = order.length;
@@ -3453,7 +3643,7 @@ function wirePlanDeck() {
   const cancel = () => {
     if (front) { front.classList.remove('swiping', 'fly-out'); front.style.transform = ''; front.style.opacity = ''; }
     if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
-    front = null; incoming = null; mode = null;
+    front = null; incoming = null; mode = null; startedOnIn = false;
   };
   const end = () => {
     if (mode !== 'h' || !front) { cancel(); return; }
@@ -3473,14 +3663,14 @@ function wirePlanDeck() {
       }
       S.deckSwipedAt = Date.now();
       const stRef = stage, ordRef = order.slice();
-      front = null; incoming = null; mode = null;
+      front = null; incoming = null; mode = null; startedOnIn = false;
       clearTimeout(S.deckT);
       S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId), 200);
     } else {
       front.classList.remove('swiping');
       front.style.transform = ''; front.style.opacity = '';
       if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
-      front = null; incoming = null; mode = null;
+      front = null; incoming = null; mode = null; startedOnIn = false;
     }
   };
   stage.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
@@ -3490,13 +3680,13 @@ function wirePlanDeck() {
   stage.addEventListener('mousedown', e => { if (e.button === 0 && !e.sourceCapabilities?.firesTouchEvents) start(e.clientX, e.clientY, e.target); });
   window.addEventListener('mousemove', e => { if (front) move(e.clientX, e.clientY, e); });
   window.addEventListener('mouseup', () => { if (front) end(); });
-  // Нажатие на любую область карточки «Тренировка» сразу открывает тренировку!
+  // Нажатие на карточку «Тренировка» раскрывает её прямо в стопке вверх и вниз (без всплывающего окна)
   stage.addEventListener('click', e => {
     if (S.deckSwipedAt && Date.now() - S.deckSwipedAt < 320) return;
     if (DRAG.until && Date.now() < DRAG.until) return;
-    if (e.target.closest('button, a, input, textarea, select')) return;
+    if (e.target.closest('button, a, input, textarea, select, summary, label')) return;
     const spCard = e.target.closest('.dc-card.dc-sport[data-pos="0"][data-sport-card]');
-    if (spCard && spCard.dataset.sportCard) openSport(spCard.dataset.sportCard);
+    if (spCard && !spCard.classList.contains('is-expanded') && spCard.dataset.sportCard) expandInlineSport(spCard.dataset.sportCard);
   });
 }
 function refreshPlanStage() {
@@ -3992,7 +4182,7 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('mouseup', () => { if (DRAG.st) dragEnd(); });
 document.addEventListener('contextmenu', e => { if (DRAG.st) e.preventDefault(); });
 // после перетаскивания или свайпа карточки не нажимать то, над чем отпустил палец
-document.addEventListener('click', e => { if (Date.now() < DRAG.until || (S.deckSwipedAt && Date.now() - S.deckSwipedAt < 260)) { e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener('click', e => { if (Date.now() < DRAG.until || (S.deckSwipedAt && Date.now() - S.deckSwipedAt < 260) || (S.tabSwipedAt && Date.now() - S.tabSwipedAt < 260)) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 /* ---------- calendar ---------- */
 function sportMark(d, list) {
@@ -4883,6 +5073,7 @@ function openDay(d) {
     <div class="sh-acts"><div class="two"><button type="button" class="btn study" data-action="add-study" data-date="${d}">+ Учёба</button><button type="button" class="btn sport" data-action="add-sport" data-date="${d}">+ Спорт</button></div>
     <div class="two"><button type="button" class="btn" data-action="ev-new" data-date="${d}">+ Событие</button><button type="button" class="btn" data-action="sleep" data-date="${d}">${slm ? 'Сон' : '+ Сон'}</button></div>
     <div class="two"><button type="button" class="btn" data-action="${dutyOn(d) ? 'duty-off' : 'duty-on'}" data-date="${d}">${dutyOn(d) ? 'Снять наряд' : 'Наряд'}</button><button type="button" class="btn" data-action="abs-new" data-date="${d}">Отпуск / болею</button></div>
+    ${(dutyOn(d) || dutyPrep(d)) ? `<button type="button" class="btn block" data-action="duty-pack" data-date="${dutyOn(d) ? d : dutyPrep(d)}">Список вещей в наряд</button>` : ''}
     <button type="button" class="btn block" data-action="weight" data-date="${d}">Вес тела${weights()[d] != null ? ' · ' + String(weights()[d]).replace('.', ',') + ' кг' : ''}</button></div>
     ${studyBox}`);
 }
@@ -4942,6 +5133,7 @@ async function lessonMove(dir) {
 /* ---------- sport ---------- */
 async function openSport(id, keepScroll) {
   const i = findInst(id); if (!i) return;
+  if (S.inlineSport && S.inlineSport.id === id) { try { saveDraftNow(false); } catch (_) {} }
   await ensureWorkouts([monthKey(i.eff), monthShift(monthKey(i.eff), -1)]);
   const ses = sessionFor(i);
   const auto = i.state ? null : planMove(i);
@@ -5032,7 +5224,7 @@ async function setSportState(id, state, note, reason) {
   if (ok) { sheetDone(); toast(state === 'done' ? 'Отмечено' : state === 'other' ? 'Записал, что сделал другое' : state === 'skipped' ? 'Пропуск записан' : 'Вернул в план'); }
   return ok;
 }
-function sheetSport(id) { return S.cur && S.cur.type === 'sport' && S.cur.id === id ? S.cur : null; }
+function sheetSport(id) { return activeSportCtx(id); }
 
 /* ---------- events ---------- */
 function repNote() {
@@ -6415,12 +6607,12 @@ function cxBlockHtml(i, ses, b, bi, n, src) {
 // параметры комплекса: черновик тренировки сразу, программа (config) — через 1,5 с после последнего нажатия
 const CXCFG = { key: '', vals: {}, t: 0 };
 function cxParamChanged(bi) {
-  const c = S.cur; if (c && c.type === 'sport') { c.cxTouched = c.cxTouched || {}; c.cxTouched[bi] = true; }
+  const c = activeSportCtx(); if (c) { c.cxTouched = c.cxTouched || {}; c.cxTouched[bi] = true; }
   clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 250);
-  if (!c || c.type !== 'sport' || !c.ses) return;
+  if (!c || !c.ses) return;
   if (CXCFG.key && CXCFG.key !== c.ses.key) cxCfgFlush();
   CXCFG.key = c.ses.key;
-  const v = {}; CXP.forEach(([f]) => { const el = document.getElementById(`cxp-${bi}-${f}`); if (el) v[f] = numOrNull(el.value); });
+  const v = {}; CXP.forEach(([f]) => { const el = wkEl(`cxp-${bi}-${f}`); if (el) v[f] = numOrNull(el.value); });
   CXCFG.vals[bi] = v;
   clearTimeout(CXCFG.t); CXCFG.t = setTimeout(cxCfgFlush, 1500);
 }
@@ -6439,7 +6631,7 @@ function cxCfgFlush() {
   }, `Спорт: параметры комплекса (${key})`);
 }
 function cxStep(bi, f, d) {
-  const el = document.getElementById(`cxp-${bi}-${f}`); if (!el) return;
+  const el = wkEl(`cxp-${bi}-${f}`); if (!el) return;
   const st = (CXP.find(x => x[0] === f) || [0, 0, 0, 1])[3];
   let v = numOrNull(el.value);
   const start = { reps: 10, kg: 8, time: 10, rest: 30, rounds: 3 };  // с пустого поля «+» ставит разумное начало
@@ -6449,7 +6641,7 @@ function cxStep(bi, f, d) {
 }
 // перетащил в овале / из овала / под овалом
 async function cxReorder(bi, items) {
-  const c = S.cur; if (!c || c.type !== 'sport') return;
+  const c = activeSportCtx(); if (!c) return;
   const i = findInst(c.id); if (!i) return;
   const key = c.ses.key, cfgB = (((((S.config || {}).sport || {}).sessions || {})[key] || {}).blocks || [])[bi];
   if (!cfgB || c.ses.replaced === 'custom') return;
@@ -6461,23 +6653,27 @@ async function cxReorder(bi, items) {
   const names = a => JSON.stringify(a.map(x => x.name));
   const permCh = names(perm) !== names(cfgB.ex || []), onceCh = names(ones) !== names(once.filter(o => o.bi === bi));
   if (!permCh && !onceCh) return;
-  const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + i.id, { blocks: lg.blocks });
+  const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + i.id, { blocks: lg.blocks, touched: true });
   const up = perm.length > (cfgB.ex || []).length, down = perm.length < (cfgB.ex || []).length;
   let ok = true;
   if (permCh) ok = await writeConfig(cfg => { const b = (((cfg.sport || {}).sessions || {})[key] || {}).blocks; if (b && b[bi]) b[bi].ex = perm; }, `Спорт: комплекс ${key} — ${up ? 'добавил в комплекс' : down ? 'убрал из комплекса' : 'порядок'}`);
   if (ok && onceCh) ok = await writePlan(p => { const cur = ((p.sportMoves[i.id] || {}).cxAdd || []).filter(o => o.bi !== bi); setMove(p, i.id, { cxAdd: cur.concat(ones) }); }, `Спорт: ${i.id} — разовые упражнения в комплексе`);
   if (ok) toast(up ? 'Упражнение теперь в комплексе — каждую неделю' : down ? 'Убрал из комплекса — осталось только на этот раз' : 'Порядок сохранён');
-  const ni = findInst(i.id); if (ni && S.cur && S.cur.type === 'sport' && S.cur.id === i.id) openSport(i.id, true);
+  const ni = findInst(i.id);
+  if (ni && S.cur && S.cur.type === 'sport' && S.cur.id === i.id) openSport(i.id, true);
+  else if (ni && c.inline) refreshPlanStage();
 }
 async function cxOnceDel(oi) {
-  const c = S.cur; if (!c || c.type !== 'sport') return;
+  const c = activeSportCtx(); if (!c) return;
   const i = findInst(c.id); if (!i) return;
   const o = cxOnce(i)[oi]; if (!o) return;
-  const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + i.id, { blocks: lg.blocks });
-  if (await writePlan(p => { const cur = ((p.sportMoves[i.id] || {}).cxAdd || []).filter((x, k) => !(k === oi && x.name === o.name)); setMove(p, i.id, { cxAdd: cur }); }, `Спорт: ${i.id} — убрал «${o.name}» из комплекса`)) openSport(i.id, true);
+  const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + i.id, { blocks: lg.blocks, touched: true });
+  if (await writePlan(p => { const cur = ((p.sportMoves[i.id] || {}).cxAdd || []).filter((x, k) => !(k === oi && x.name === o.name)); setMove(p, i.id, { cxAdd: cur }); }, `Спорт: ${i.id} — убрал «${o.name}» из комплекса`)) {
+    if (c.inline) refreshPlanStage(); else openSport(i.id, true);
+  }
 }
 function openExPicker(instId, bi) {
-  const c = S.cur && S.cur.type === 'sport' ? S.cur : null;
+  const c = activeSportCtx(instId);
   if (c) saveDraftNow();
   S.cur = { type: 'expick', inst: instId, bi };
   openSheet(`<button type="button" class="link-btn ex-back" data-action="sport" data-id="${esc(instId)}">← К тренировке</button><h2 class="sh-title">Упражнение в комплекс</h2>${spExHtml('pick')}`);
@@ -6518,7 +6714,7 @@ function moveNavPill(nav, animate) {
   bar.addEventListener('pointercancel', release, { passive: true });
   bar.addEventListener('pointerleave', release, { passive: true });
 })();
-function setTab(t, userAction) {
+function setTab(t, userAction, swipeDir) {
   if (!TABS.includes(t)) t = 'plan';
   const prevTab = S.tab;
   const sheetOpen = !$('#sheet').hidden, st = history.state && history.state.bj;
@@ -6533,21 +6729,78 @@ function setTab(t, userAction) {
     const sec = $('#tab-' + x);
     if (!sec) return;
     sec.hidden = x !== t;
-    sec.classList.remove('tab-enter', 'cal-expand');
+    sec.classList.remove('tab-enter', 'tab-enter-l', 'tab-enter-r', 'cal-expand', 'tab-swiping');
+    sec.style.transform = '';
   });
   const activeSec = $('#tab-' + t);
   if (activeSec && prevTab && prevTab !== t) {
     void activeSec.offsetWidth;
-    activeSec.classList.add(t === 'cal' ? 'cal-expand' : 'tab-enter');
+    const cls = t === 'cal' ? 'cal-expand' : swipeDir === 'l' ? 'tab-enter-l' : swipeDir === 'r' ? 'tab-enter-r' : 'tab-enter';
+    activeSec.classList.add(cls);
   }
   const nav = t === 'cal' ? 'plan' : (t === 'lessons' ? 'deals' : t);
   document.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === nav)));
   moveNavPill(nav, !!(userAction && prevTab && prevTab !== t));
   LS.set('bj-tab', t);
   window.scrollTo(0, 0);
-  if (t === 'plan') requestAnimationFrame(() => { positionDeckPill(false); wireCardScrollFades(); });
+  if (t === 'plan') requestAnimationFrame(() => { positionDeckPill(false); syncDeckHeight(); wireCardScrollFades(); });
   if (t === 'lessons' && S.ready) loadNotes();
 }
+/* Свайпы влево/вправо между основными разделами журнала (План ↔ Дела ↔ Спорт ↔ Еда ↔ Деньги) */
+(function wireTabSwipes() {
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, activeSec = null, curIdx = -1;
+  const skipTarget = el => {
+    if (!el || !el.closest) return false;
+    if (el.closest('#deck-stage, .deck-tabs, #wk-strip, .wk-strip-shell, .rc-photos, table, pre, select, [data-sort-handle], #sheet, #focus')) return true;
+    const fld = el.closest('input, textarea');
+    return !!(fld && document.activeElement === fld);
+  };
+  const onStart = e => {
+    if (e.touches.length !== 1 || DRAG.lift) return;
+    if (!$('#sheet').hidden || !$('#focus').hidden || $('#app').hidden) return;
+    const idx = NAV_ORDER.indexOf(S.tab);
+    if (idx < 0) return;
+    const fromBar = !!(e.target && e.target.closest && e.target.closest('#tabs'));
+    if (!fromBar && skipTarget(e.target)) return;
+    curIdx = idx;
+    activeSec = $('#tab-' + S.tab);
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); dx = 0; mode = null;
+  };
+  const onMove = e => {
+    if (curIdx < 0 || e.touches.length !== 1 || DRAG.lift || mode === 'v') return;
+    const ddx = e.touches[0].clientX - x0, ddy = e.touches[0].clientY - y0;
+    if (!mode) {
+      if (Math.abs(ddx) < 12 && Math.abs(ddy) < 12) return;
+      if (Math.abs(ddx) > Math.abs(ddy) * 1.45) {
+        mode = 'h';
+        if (activeSec) activeSec.classList.add('tab-swiping');
+      } else { mode = 'v'; return; }
+    }
+    dx = ddx;
+    const atEdge = (curIdx === 0 && dx > 0) || (curIdx === NAV_ORDER.length - 1 && dx < 0);
+    const shift = Math.max(-72, Math.min(72, dx * (atEdge ? 0.14 : 0.28)));
+    if (activeSec) activeSec.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
+    if (e.cancelable) e.preventDefault();
+  };
+  const onEnd = () => {
+    if (activeSec) { activeSec.classList.remove('tab-swiping'); activeSec.style.transform = ''; }
+    if (mode === 'h' && curIdx >= 0) {
+      const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
+      if (Math.abs(dx) > 56 || (Math.abs(dx) > 30 && vx > 0.36)) {
+        const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+        if (nextIdx >= 0 && nextIdx < NAV_ORDER.length) {
+          S.tabSwipedAt = Date.now();
+          setTab(NAV_ORDER[nextIdx], true, dx < 0 ? 'l' : 'r');
+        }
+      }
+    }
+    curIdx = -1; activeSec = null; mode = null; dx = 0;
+  };
+  document.addEventListener('touchstart', onStart, { passive: true });
+  document.addEventListener('touchmove', onMove, { passive: false });
+  document.addEventListener('touchend', onEnd, { passive: true });
+  document.addEventListener('touchcancel', onEnd, { passive: true });
+})();
 
 /* ---------- Выжимка по делу при клике на задачу дня (с копированием и ссылками) ---------- */
 function extractUrls(txt) {
@@ -6584,6 +6837,7 @@ function openTaskDetail(evId, evDate) {
   );
   S.cur = { type: 'td-info', evId, d, copyTxt: fullText };
   const upd = isUpdEv(ev);
+  const isDutyPack = /^duty-pack-/.test(ev.id || '') || /перед\s+нарядом/i.test(title);
   openSheet(`<div class="td-info-head">
       <span class="tag${place === 'work' ? ' study' : ''}">${esc(placeLabel)}</span>
       <span class="chip">${esc(short(d))}${ev.time ? ' · ' + esc(ev.time) : ''}</span>
@@ -6592,6 +6846,7 @@ function openTaskDetail(evId, evDate) {
     <h2 class="sh-title">Информация по делу</h2>
     <div class="td-info-box"><b>${esc(title)}</b>${note ? `<p>${esc(note).replace(/\n/g, '<br>')}</p>` : '<p>Нажми «Скопировать текст» или выдели нужную часть прямо здесь.</p>'}</div>
     ${urls.length ? `<div class="td-info-links">${urls.map(u => `<a class="td-info-link" href="${esc(u)}" target="_blank" rel="noopener">${ico('ext')}<span>${esc(u.replace(/^https?:\/\//, ''))}</span></a>`).join('')}</div>` : ''}
+    ${isDutyPack ? `<button type="button" class="btn sport block" style="margin-bottom:8px" data-action="duty-pack" data-date="${esc(d)}">Открыть чек-лист вещей в наряд</button>` : ''}
     ${relatedDeal ? `<button type="button" class="btn block" style="margin-bottom:8px" data-action="deal-open" data-id="${esc(relatedDeal.id)}">Открыть раздел: ${esc(relatedDeal.title)} →</button>` : ''}
     <button type="button" class="btn primary block" data-action="td-copy">${ico('copy')} Скопировать текст</button>
     <div class="td-info-acts">
@@ -6797,7 +7052,7 @@ document.addEventListener('click', async ev => {
     }
     case 'cxp': cxStep(Number(b.dataset.bi), b.dataset.f, Number(b.dataset.d)); break;
     case 'cx-once-del': cxOnceDel(Number(b.dataset.oi)); break;
-    case 'cx-pick': { const c = S.cur; if (c && c.type === 'sport') openExPicker(c.id, Number(b.dataset.bi)); break; }
+    case 'cx-pick': { const c = activeSportCtx(); if (c) openExPicker(c.id, Number(b.dataset.bi)); break; }
     case 'cx-pick-add': {
       const c = S.cur; if (!c || c.type !== 'expick') break;
       const i = findInst(c.inst), it = exById(id); if (!i || !it) break;
@@ -6826,7 +7081,7 @@ document.addEventListener('click', async ev => {
     case 'ex-back': exBack(); break;
     case 'stp': stepSet(b.dataset.k, b.dataset.f, Number(b.dataset.d)); break;
     case 'set-add': {
-      const c = S.cur; if (!c || c.type !== 'sport') return;
+      const c = activeSportCtx(); if (!c) return;
       const bi = Number(b.dataset.bi), ei = Number(b.dataset.ei), bl = c.ses.blocks[bi], x = bl.ex[ei];
       saveDraftNow();
       const d = LS.get('bj-draft-' + c.id), v = d && d.blocks[bi] && d.blocks[bi].ex[ei];
@@ -6834,11 +7089,11 @@ document.addEventListener('click', async ev => {
       rerenderWk(); break;
     }
     case 'drop-add': case 'drop-del': {
-      const c = S.cur; if (!c || c.type !== 'sport') return;
+      const c = activeSportCtx(); if (!c) return;
       const m = /^(\d+)-(\d+)-(\d+)(?:-d(\d+))?$/.exec(b.dataset.k || ''); if (!m) return;
       const bi = Number(m[1]), ei = Number(m[2]), r = Number(m[3]);
       let base = null;
-      if (a === 'drop-add') { const mw = numOrNull((document.getElementById(`lg-${bi}-${ei}-${r}-w`) || {}).value), st = wStepFor(bi, ei); if (mw != null) base = Math.max(0, Math.round((mw - Math.max(st, Math.round(mw * 0.2 / st) * st)) * 100) / 100); }
+      if (a === 'drop-add') { const mw = numOrNull((wkEl(`lg-${bi}-${ei}-${r}-w`) || {}).value), st = wStepFor(bi, ei); if (mw != null) base = Math.max(0, Math.round((mw - Math.max(st, Math.round(mw * 0.2 / st) * st)) * 100) / 100); }
       saveDraftNow();
       const d = LS.get('bj-draft-' + c.id); if (!d) return;
       const x = d.blocks[bi].ex[ei]; x.sets = x.sets || [];
@@ -7072,6 +7327,31 @@ document.addEventListener('click', async ev => {
     case 'timer-stop-real': hideFocus(); openTimerStop(); break;
     case 'duty-on': busy(b, true); await setDuty(d, true); busy(b, false); break;
     case 'duty-off': busy(b, true); await setDuty(d, false); busy(b, false); break;
+    case 'duty-pack': openDutyPack(d); break;
+    case 'dp-tog': {
+      const items = dutyPackItems(d), txt = items[Number(b.dataset.idx)]; if (!txt) break;
+      const r = dutyPackRec(d), set = new Set(r.done);
+      if (set.has(txt)) set.delete(txt); else set.add(txt);
+      r.done = Array.from(set);
+      dutyPackSaveRec(d, r);
+      openDutyPack(d, true);
+      break;
+    }
+    case 'dp-add': {
+      const inp = $('#dp-new'), txt = (inp && inp.value || '').trim();
+      if (!txt) { if (inp) inp.focus(); break; }
+      const r = dutyPackRec(d);
+      if (!dutyPackItems(d).includes(txt)) r.extra.push(txt);
+      dutyPackSaveRec(d, r);
+      openDutyPack(d, true);
+      break;
+    }
+    case 'dp-reset': {
+      const r = dutyPackRec(d); r.done = [];
+      dutyPackSaveRec(d, r);
+      openDutyPack(d, true);
+      break;
+    }
     case 'abs-new': openAbsence(null, d); break;
     case 'absence': openAbsence(b.dataset.id); break;
     case 'abs-type': if (S.cur && S.cur.type === 'absence') { S.cur.a = Object.assign({}, S.cur.a, { type: b.dataset.type, from: $('#ab-from').value || S.cur.a.from, to: $('#ab-to').value || S.cur.a.to, note: $('#ab-note').value }); openAbsence(S.cur.a.id, null); if (!S.cur.a.id) { $('#ab-from').value = S.cur.a.from; } } break;
@@ -7145,17 +7425,27 @@ document.addEventListener('click', async ev => {
       busy(b, true); if (await writeEvents(list => { const k = list.findIndex(x => x.id === e.id); if (k >= 0) list.splice(k, 1); }, `События: удалено «${e.title}»`)) { sheetDone(); toast('Событие удалено'); } busy(b, false); break;
     }
     case 'sport': openSport(id); break;
+    case 'sport-inline': await expandInlineSport(id); break;
+    case 'sport-collapse': collapseInlineSport(id); break;
     case 'sp-done': {
       busy(b, true);
       const c = sheetSport(id);
       if (c) { const lg = collectLog(c.ses); if (lg.any) { const i = findInst(id); if (i && !(await saveLog(i, c.ses, lg.blocks))) { busy(b, false); return; } } }
+      if (S.inlineOpen === id) S.inlineOpen = '';
+      if (S.inlineSport && S.inlineSport.id === id) S.inlineSport = null;
       await setSportState(id, 'done'); busy(b, false); break;
     }
     case 'sp-save-log': {
       const c = sheetSport(id), i = findInst(id); if (!c || !i) return;
       const lg = collectLog(c.ses);
       if (!lg.any) { toast('Пока нечего сохранять: впиши вес или повторы'); return; }
-      busy(b, true); if (await saveLog(i, c.ses, lg.blocks)) { toast('Подходы сохранены'); openSport(id, true); } busy(b, false); break;
+      busy(b, true);
+      if (await saveLog(i, c.ses, lg.blocks)) {
+        toast('Подходы сохранены');
+        if (!c.inline) openSport(id, true);
+        else refreshPlanStage();
+      }
+      busy(b, false); break;
     }
     case 'sp-skip': busy(b, true); await setSportState(id, 'skipped', undefined, sheetSport(id) ? reasonVal('sp-reason') : undefined); busy(b, false); break;
     case 'sp-clear': busy(b, true); await setSportState(id, null); busy(b, false); break;
@@ -7189,14 +7479,14 @@ document.addEventListener('click', async ev => {
       busy(b, false); break;
     }
     case 'sp-as-clear': busy(b, true); if (await writePlan(p => setMove(p, id, { as: undefined, custom: undefined, swap: undefined }), `Спорт: ${id} — по программе`)) { LS.del('bj-draft-' + id); LS.del('bj-wkord-' + id); toast('Вернул тренировку по программе'); openSport(id); } busy(b, false); break;
-    case 'ex-swap': { const f = document.getElementById(`swf-${b.dataset.b}-${b.dataset.e}`); if (f) { f.hidden = !f.hidden; if (!f.hidden) { const inp = f.querySelector('input'); if (inp) inp.focus(); } } break; }
+    case 'ex-swap': { const f = wkEl(`swf-${b.dataset.b}-${b.dataset.e}`); if (f) { f.hidden = !f.hidden; if (!f.hidden) { const inp = f.querySelector('input'); if (inp) inp.focus(); } } break; }
     case 'ex-swap-once': case 'ex-swap-perm': case 'ex-unswap': {
-      const c = S.cur && S.cur.type === 'sport' ? S.cur : null; if (!c) return;
+      const c = activeSportCtx(); if (!c) return;
       const bi = Number(b.dataset.b), ei = Number(b.dataset.e), key = bi + '.' + ei;
-      const inp = document.getElementById(`swi-${bi}-${ei}`);
+      const inp = wkEl(`swi-${bi}-${ei}`);
       const name = inp ? inp.value.trim() : '';
       const i = findInst(c.id); if (!i) return;
-      const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + i.id, { blocks: lg.blocks });
+      const lg = collectLog(c.ses); if (lg.any) LS.set('bj-draft-' + i.id, { blocks: lg.blocks, touched: true });
       busy(b, true);
       let ok = false;
       if (a === 'ex-unswap') ok = await writePlan(p => { const sw = Object.assign({}, (p.sportMoves[i.id] || {}).swap || {}); delete sw[key]; setMove(p, i.id, { swap: sw }); }, `Спорт: ${i.id} — вернул упражнение`);
@@ -7208,7 +7498,10 @@ document.addEventListener('click', async ev => {
         if (ok && i.ov && i.ov.swap && i.ov.swap[key]) ok = await writePlan(p => { const sw = Object.assign({}, (p.sportMoves[i.id] || {}).swap || {}); delete sw[key]; setMove(p, i.id, { swap: sw }); }, `Спорт: ${i.id} — замена в программе`);
       }
       busy(b, false);
-      if (ok) { toast(a === 'ex-swap-perm' ? 'Упражнение заменено в программе' : a === 'ex-unswap' ? 'Вернул упражнение' : 'Заменил на этот раз'); openSport(i.id, true); }
+      if (ok) {
+        toast(a === 'ex-swap-perm' ? 'Упражнение заменено в программе' : a === 'ex-unswap' ? 'Вернул упражнение' : 'Заменил на этот раз');
+        if (c.inline) refreshPlanStage(); else openSport(i.id, true);
+      }
       break;
     }
     case 'st-tail-done': { const st = S.studyCache || buildStudy(); const e0 = st.entries[0]; if (e0) { busy(b, true); await studyDone(Object.assign({}, e0, { last: true }), d); busy(b, false); } break; }
@@ -7393,29 +7686,34 @@ document.addEventListener('input', ev => {
   if (ev.target && ev.target.id === 'ex-q') { S.exQ = ev.target.value; renderExGrid(); }
   if (ev.target && ev.target.id === 'exp-q') { S.expQ = ev.target.value; renderExGrid(true); }
   const cxm = ev.target && ev.target.id && /^cxp-(\d+)-/.exec(ev.target.id); if (cxm) cxParamChanged(Number(cxm[1]));
-  if (ev.target && ev.target.id && /^cxn-\d+$/.test(ev.target.id)) { if (S.cur && S.cur.type === 'sport') S.cur.touched = true; clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 400); wkProgress(); }
+  if (ev.target && ev.target.id && /^cxn-\d+$/.test(ev.target.id)) { const c = activeSportCtx(); if (c) c.touched = true; clearTimeout(draftT); draftT = setTimeout(() => saveDraftNow(true), 400); wkProgress(); }
+  if (ev.target && ev.target.id && ev.target.id.startsWith('lg-')) {
+    const c = activeSportCtx();
+    if (c) {
+      c.touched = true;
+      const m = /^lg-(\d+-\d+-\d+)/.exec(ev.target.id);
+      if (m && ev.target.value.trim()) markSetTime(m[1]);
+      clearTimeout(draftT);
+      draftT = setTimeout(() => saveDraftNow(true), 300);
+      wkProgress();
+    }
+  }
   if (ev.target && ev.target.id === 'msg-text') { clGrow(); if (S.cur && S.cur.type === 'req') S.cur.draft = ev.target.value; }
   if (ev.target && ev.target.id === 'fq-text') { S.fqText = ev.target.value; clearTimeout(S.fqT); S.fqT = setTimeout(() => { const pv = $('#fq-prev'); if (pv) pv.innerHTML = fqPrevHtml(S.fqText); }, 150); }
 });
-document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target && ev.target.id === 'fq-text') { ev.preventDefault(); const bt = document.querySelector('[data-action="fq-add"]'); if (bt && !bt.disabled) bt.click(); } });
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target && ev.target.id === 'fq-text') { ev.preventDefault(); const bt = document.querySelector('[data-action="fq-add"]'); if (bt && !bt.disabled) bt.click(); }
+  if (ev.key === 'Enter' && ev.target && ev.target.id === 'dp-new') { ev.preventDefault(); const bt = document.querySelector('[data-action="dp-add"]'); if (bt) bt.click(); }
+});
 $('#sheet').addEventListener('input', ev => {
-  const c = S.cur;
   if (ev.target.id === 'ev-n') repNote();
   if (ev.target.id === 'sl-bed' || ev.target.id === 'sl-wake') sleepDurNote();
-  if (c && c.type === 'sport' && ev.target.id && ev.target.id.startsWith('lg-')) {
-    c.touched = true;
-    const m = /^lg-(\d+-\d+-\d+)/.exec(ev.target.id);
-    if (m && ev.target.value.trim()) markSetTime(m[1]);
-    clearTimeout(draftT);
-    draftT = setTimeout(() => saveDraftNow(true), 300);
-    wkProgress();
-  }
 });
 document.addEventListener('change', async ev => {
   const el = ev.target;
   if (el.id === 'pg-ex') { S.pgEx = el.value; const box = document.getElementById('pg-chart'); if (box) box.innerHTML = exChartHtml(el.value, exSeries()[el.value]); return; }
   if (el.id && (el.id.startsWith('lg-') || /^cxd-\d+$/.test(el.id)) && el.type === 'checkbox') {
-    const c = S.cur; if (c && c.type === 'sport') { saveDraftNow(true); wkProgress(); }
+    const c = activeSportCtx(); if (c) { saveDraftNow(true); wkProgress(); }
     return;
   }
   if (el.matches && el.matches('[data-slot]')) {
