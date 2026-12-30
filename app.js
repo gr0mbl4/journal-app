@@ -247,7 +247,7 @@ const S = {
   ideas: [], sleep: { days: {} }, curriculum: { blocks: [] }, ex: { cats: [], items: [], complexes: [] }, exCat: 'all', exQ: '', media: {}, notes: null, notesErr: null, notesLoading: false, noteCache: {},
   openCur: new Set(), touchedCur: new Set(), showAllDone: false,
   english: { cards: {}, sessions: [] }, benefits: { items: {} }, books: { books: [], progress: {}, listen: {} }, shop: LS.get('bj-shop') || { items: [] },
-  money: {}, workouts: {}, fresh: new Set(), dirty: new Set(), tab: 'plan', open: new Set(), reviews: [], rev: null, portfolio: null, notesDays: LS.get('bj-notes-days'), duties: {}, absences: [], studyLog: [], body: { weight: {} }, quarters: {}, inbox: [], period: null, periodP: null, calMonth: monthKey(today()), planDate: today(), planDir: 0, planView: LS.get('bj-plan-view') || 'cards', sportTucked: {}, stripInit: false, foodDate: today(), img: {},
+  money: {}, workouts: {}, fresh: new Set(), dirty: new Set(), tab: 'plan', open: new Set(), reviews: [], rev: null, portfolio: null, notesDays: LS.get('bj-notes-days'), duties: {}, absences: [], studyLog: [], body: { weight: {} }, quarters: {}, inbox: [], period: null, periodP: null, calMonth: monthKey(today()), planDate: today(), planDir: 0, deckCard: '', stripInit: false, foodDate: today(), img: {},
   shift: {}, cur: null, sportList: [], studyCache: null, lastToday: today(), slotsSig: '', pending: 0
 };
 
@@ -1581,7 +1581,7 @@ function saveDraftNow(touched) {
   // на сохранение драфта: пустые дропы оставляем, чтобы строка не пропала
   LS.set('bj-draft-' + c.id, { blocks: lg.blocks, touched: isTouched });
   if (isTouched) {
-    if (!wasActive) delete S.sportTucked[c.id];
+    if (!wasActive) S.deckCard = 'sport-' + c.id;
     S.dirty.add('plan');
   }
 }
@@ -3135,6 +3135,7 @@ function selectPlanDate(d) {
   const prev = S.planDate || today();
   S.planDir = d > prev ? 1 : d < prev ? -1 : 0;
   S.planDate = d;
+  S.deckCard = '';
   const strip = document.getElementById('wk-strip');
   const pill = strip && strip.querySelector(`.wk-c[data-date="${CSS.escape(d)}"]`);
   if (strip && pill) {
@@ -3185,23 +3186,23 @@ function taskItemHtml(x, keyPrefix) {
   return `<div class="td-i k-${x.k}${x.done ? ' done' : ''}${x.skipped ? ' skipped' : ''}${open ? ' open' : ''}" data-sort-item data-ok="${esc(x.ok)}"${x.ev ? ` data-ev-id="${esc(x.ev.id)}"` : ''}><button type="button" class="td-m" data-action="td-x" data-k="${esc(id)}" aria-expanded="${open}"><span class="td-t">${esc(x.title)}</span>${x.sub ? `<span class="td-s">${esc(x.sub)}</span>` : ''}</button>${chk}
     <div class="td-more"${open ? '' : ' hidden'}>${x.more || ''}<button type="button" class="btn sm${x.k === 'sport' ? ' sport' : x.k === 'study' ? ' study' : ''}" ${x.open}>${esc(x.openLabel || 'Открыть')}</button></div></div>`;
 }
-function placeCardHtml(place, d, items, stIdx, compactEmpty, keyPrefix) {
+function placeCardHtml(place, d, items, posIdx, isDeck, keyPrefix) {
   const isWork = place === 'work';
   const title = isWork ? 'На работе' : 'Дома';
   const icon = isWork ? 'briefcase' : 'home';
   const done = items.filter(x => x.done).length, tot = items.length;
   const pct = tot ? Math.round(done / tot * 100) : 0;
   const complete = tot > 0 && done >= tot;
-  const empty = tot === 0 && compactEmpty;
   const rows = items.map(x => taskItemHtml(x, keyPrefix)).join('');
-  return `<section class="dc-card dc-${place}${empty ? ' is-empty' : ''}${complete ? ' is-complete' : ''}" data-place-card="${place}" style="--st:${stIdx}">
-    <div class="dc-h"><span class="dc-ic">${ico(icon)}</span><span class="dc-ht"><b>${title}</b><small>${tot ? `${done} из ${tot} сделано` : 'пусто · можно перетащить задачу'}</small></span>${tot ? `<span class="dc-cnt">${done}/${tot}</span>` : `<button type="button" class="dc-empty-add" data-action="dc-empty-plus" aria-label="Добавить задачу: ${title}">+</button>`}</div>
+  const emptyHint = isWork ? 'На работе дел пока нет. Можно добавить ниже или перетащить задачу из «Дома».' : 'Дома дел пока нет. Можно добавить ниже или перетащить задачу из «На работе».';
+  return `<section class="dc-card dc-${place}${isDeck ? ' deck-card' : ''}${complete ? ' is-complete' : ''}" data-card-id="${place}" data-place-card="${place}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
+    <div class="dc-h"><span class="dc-ic">${ico(icon)}</span><span class="dc-ht"><b>${title}</b><small>${tot ? `${done} из ${tot} сделано` : 'пусто'}</small></span><span class="dc-cnt">${done}/${tot}</span></div>
     ${tot ? `<div class="dc-bar"><i style="width:${pct}%"></i></div>` : ''}
-    <div class="dc-list td-list" data-sort="td" data-date="${d}" data-place="${place}">${rows}</div>
+    <div class="dc-scroll-wrap"><div class="dc-scroll"><div class="dc-list td-list" data-sort="td" data-date="${d}" data-place="${place}">${rows || `<div class="dc-empty-note">${emptyHint}</div>`}</div></div></div>
     <form class="td-add" data-date="${d}" data-place="${place}" autocomplete="off"><input class="td-add-in" placeholder="+ ${isWork ? 'на работе' : 'дома'}" enterkeyhint="done" autocapitalize="sentences" aria-label="Добавить задачу (${title})"></form>
   </section>`;
 }
-function sportCardHtml(i, stIdx, isSlides) {
+function sportCardHtml(i, posIdx, isDeck) {
   let ses = null, names = [];
   try {
     ses = sessionFor(i);
@@ -3211,23 +3212,39 @@ function sportCardHtml(i, stIdx, isSlides) {
   const prog = ses ? workoutProgressStats(i, ses) : { done: 0, total: 0, pct: 0 };
   const isDone = i.state === 'done' || i.state === 'other';
   const isSkip = i.state === 'skipped';
-  const tucked = active && !isSlides && !!S.sportTucked[i.id];
-  if (tucked) {
-    return `<button type="button" class="dc-sport-pill" data-action="sp-tuck-toggle" data-id="${esc(i.id)}"><span class="live-dot" aria-hidden="true"></span><b>${esc(sportShort(i))}</b><span>${prog.done}/${prog.total} · Развернуть</span></button>`;
-  }
   const badge = active ? `<span class="dc-live"><span class="live-dot" aria-hidden="true"></span>Идёт · ${prog.done}/${prog.total}</span>`
     : isDone ? `<span class="dc-cnt">Готово ✓</span>`
     : isSkip ? `<span class="dc-cnt">Пропуск</span>`
     : prog.total ? `<span class="dc-cnt">${prog.total} подх.</span>` : '';
-  const chips = names.length ? `<div class="dc-sport-ex">${names.slice(0, 4).map(n => `<span class="dc-sport-chip">${esc(n)}</span>`).join('')}${names.length > 4 ? `<span class="dc-sport-chip">+${names.length - 4}</span>` : ''}</div>` : '';
+  const chips = names.length ? `<div class="dc-sport-ex">${names.map(n => `<span class="dc-sport-chip">${esc(n)}</span>`).join('')}</div>` : '';
   const btnText = active ? 'Продолжить тренировку' : isDone ? 'Открыть результаты' : 'Начать тренировку';
-  return `<section class="dc-card dc-sport${active ? ' is-active' : ''}${isDone ? ' is-complete' : ''}" data-sport-card="${esc(i.id)}" style="--st:${stIdx}">
+  return `<section class="dc-card dc-sport${isDeck ? ' deck-card' : ''}${active ? ' is-active' : ''}${isDone ? ' is-complete' : ''}" data-card-id="sport-${esc(i.id)}" data-sport-card="${esc(i.id)}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
     <div class="dc-h"><span class="dc-ic">${ico('dumb')}</span><span class="dc-ht"><b>${esc(sportShort(i))}</b><small>${esc(i.state === 'other' ? (i.note || 'сделал другое') : (i.sub || (ses && ses.title) || ''))}</small></span>${badge}</div>
     ${(active || isDone) && prog.total ? `<div class="dc-bar"><i style="width:${isDone ? 100 : prog.pct}%"></i></div>` : ''}
-    ${chips}
+    <div class="dc-scroll-wrap"><div class="dc-scroll">${chips}</div></div>
     <div class="dc-sport-foot"><button type="button" class="btn sport dc-sport-go" data-action="sport" data-id="${esc(i.id)}">${btnText}</button>${!i.state ? `<button type="button" class="btn sm" data-action="sp-done" data-id="${esc(i.id)}" aria-label="Отметить тренировку сделанной">✓</button>` : ''}</div>
-    ${active && !isSlides ? '<div class="dc-sport-hint">← смахни карточку к задачам →</div>' : ''}
   </section>`;
+}
+function payStripHtml(d) {
+  const payRows = regularRows(d).concat(plannedRows(d), graceRows(d));
+  const otherRows = scheduleRows(d).concat(dateRows(d));
+  const parts = payRows.slice();
+  // Компактная строка «Платежи сегодня» / бюджет — всегда первой прямо под стопкой карточек
+  if (d === today() && !payRows.length) {
+    const b = budgetNow();
+    const t = today();
+    const upcoming = regulars().filter(r => !regularPaid(r)).map(r => ({ r, due: nextDue(r, t) })).filter(x => x.due).sort((a, z) => a.due < z.due ? -1 : 1)[0];
+    if (b || upcoming) {
+      const over = b && b.left < 0;
+      const cur = esc(curSym());
+      const main = b ? (over ? `Перерасход ${fmt(Math.round(-b.left))} ${cur}` : `Можно сегодня · ${fmt(Math.max(0, Math.floor(b.todayCap)))} ${cur}`) : 'Платежей сегодня нет';
+      const sub = upcoming ? `Ближайший платёж: ${upcoming.r.name} · ${dm(upcoming.due)} (${fmt(upcoming.r.amount)} ${cur})` : (b ? `До конца периода ${b.daysLeft} ${plural(b.daysLeft, 'день', 'дня', 'дней')}` : '');
+      const right = upcoming ? dm(upcoming.due) : (b ? fmt(Math.round(b.left)) + ' ' + cur : '');
+      parts.push(`<button type="button" class="pay-mini${over ? ' over' : ''}" data-action="budget"><span class="pm-ic">${ico('wallet')}</span><span class="pm-b"><b>${esc(main)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="pm-v">${esc(right)}</span></button>`);
+    }
+  }
+  parts.push(...otherRows);
+  return parts.length ? `<div class="pay-strip">${parts.join('')}</div>` : '';
 }
 function dayStageHtml(d, study, sport) {
   const t = today();
@@ -3238,94 +3255,267 @@ function dayStageHtml(d, study, sport) {
   const homeItems = nonSport.filter(x => taskPlace(x) !== 'work');
   const activeSports = sports.filter(i => workoutHasAnyValue(i));
   const otherSports = sports.filter(i => !workoutHasAnyValue(i));
-  const hasSport = sports.length > 0;
-  const view = hasSport && S.planView === 'slides' ? 'slides' : 'cards';
-  const extra = scheduleRows(d).concat(regularRows(d), plannedRows(d), dateRows(d), graceRows(d));
   const keyPrefix = 'td-' + d;
-  const viewToggle = hasSport ? `<div class="dc-view-seg" role="group" aria-label="Вид карточек"><button type="button" class="dc-view-btn" data-action="plan-view" data-view="cards" aria-pressed="${view === 'cards'}" title="Карточки">${ico('layers')}</button><button type="button" class="dc-view-btn" data-action="plan-view" data-view="slides" aria-pressed="${view === 'slides'}" title="Слайды">${ico('slides')}</button></div>` : '';
-  const head = `<div class="day-bar"><div class="day-title"><div class="day-title-row"><b>${esc(dayName(d))}</b>${d !== t ? '<button type="button" class="day-back-btn" data-action="plan-today">← Сегодня</button>' : ''}</div><small>${esc(longDate(d))}${restDay(d) ? ' · чистый день' : ''}</small></div>${viewToggle}<button type="button" class="more" data-action="day" data-date="${d}" aria-label="День ${short(d)}">${DOTS}</button></div>`;
-  const tasksGroup = (st0) => placeCardHtml('work', d, workItems, st0, true, keyPrefix) + placeCardHtml('home', d, homeItems, st0 + 1, false, keyPrefix);
-  let body = '';
-  if (view === 'slides') {
-    const sportFirst = activeSports.length > 0;
-    const sportSlide = `<div class="dc-slide" data-slide="sport">${sports.map((i, k) => sportCardHtml(i, k, true)).join('')}</div>`;
-    const tasksSlide = `<div class="dc-slide" data-slide="tasks">${tasksGroup(0)}</div>`;
-    const slides = sportFirst ? [
-      { id: 'sport', label: 'Тренировка' + (activeSports.length ? ' · идёт' : ''), html: sportSlide },
-      { id: 'tasks', label: `Задачи (${nonSport.filter(x => !x.done).length})`, html: tasksSlide }
-    ] : [
-      { id: 'tasks', label: `Задачи (${nonSport.filter(x => !x.done).length})`, html: tasksSlide },
-      { id: 'sport', label: 'Тренировка', html: sportSlide }
-    ];
-    body = `<div class="dc-slides-wrap"><div class="dc-dots" id="dc-dots">${slides.map((sl, idx) => `<button type="button" class="dc-dot${idx === 0 ? ' on' : ''}" data-action="dc-slide-go" data-idx="${idx}">${esc(sl.label)}</button>`).join('')}</div><div class="dc-slides-track" id="dc-slides-track">${slides.map(sl => sl.html).join('')}</div></div>`;
-  } else {
-    let stIdx = 0;
-    const topSp = activeSports.map(i => sportCardHtml(i, stIdx++, false)).join('');
-    const tasksHtml = tasksGroup(stIdx); stIdx += 2;
-    const botSp = otherSports.map(i => sportCardHtml(i, stIdx++, false)).join('');
-    body = `<div class="dc-deck" data-deck-date="${d}">${topSp}${tasksHtml}${botSp}</div>`;
+
+  // Порядок карточек в круговой стопке:
+  // если тренировка начата (введено первое значение) — она первая; иначе Работа → Дом → Тренировка
+  const deck = [];
+  const pushSport = i => {
+    let prog = { done: 0, total: 0 };
+    try { prog = workoutProgressStats(i, sessionFor(i)); } catch (_) {}
+    const act = workoutHasAnyValue(i), dn = i.state === 'done' || i.state === 'other';
+    deck.push({
+      id: 'sport-' + i.id, cls: 'dt-sport', icon: 'dumb', label: 'Спорт',
+      live: act,
+      badge: act ? `${prog.done}/${prog.total}` : dn ? '✓' : (prog.total ? String(prog.total) : ''),
+      render: pos => sportCardHtml(i, pos, true)
+    });
+  };
+  activeSports.forEach(pushSport);
+  deck.push({
+    id: 'work', cls: 'dt-work', icon: 'briefcase', label: 'Работа', dropPlace: 'work',
+    badge: String(workItems.filter(x => !x.done).length),
+    render: pos => placeCardHtml('work', d, workItems, pos, true, keyPrefix)
+  });
+  deck.push({
+    id: 'home', cls: 'dt-home', icon: 'home', label: 'Дома', dropPlace: 'home',
+    badge: String(homeItems.filter(x => !x.done).length),
+    render: pos => placeCardHtml('home', d, homeItems, pos, true, keyPrefix)
+  });
+  otherSports.forEach(pushSport);
+
+  let curIdx = deck.findIndex(c => c.id === S.deckCard);
+  if (curIdx < 0) { curIdx = 0; S.deckCard = deck[0].id; }
+
+  const head = `<div class="day-bar"><div class="day-title"><b>${esc(dayName(d))}</b><small>${esc(longDate(d))}${restDay(d) ? ' · чистый' : ''}</small></div>${d !== t ? '<button type="button" class="day-back-btn" data-action="plan-today">← Сегодня</button>' : ''}<button type="button" class="more" data-action="day" data-date="${d}" aria-label="День ${short(d)}">${DOTS}</button></div>`;
+  const tabs = `<div class="deck-tabs" id="deck-tabs" role="tablist" aria-label="Разделы дня"><span class="dt-pill" id="dt-pill" aria-hidden="true"></span>${deck.map((c, idx) => `<button type="button" class="dt-tab ${c.cls}${idx === curIdx ? ' on' : ''}" role="tab" data-action="deck-go" data-card="${esc(c.id)}"${c.dropPlace ? ` data-drop-place="${c.dropPlace}"` : ''} aria-selected="${idx === curIdx}">${c.live ? '<span class="live-dot" aria-hidden="true"></span>' : ''}<span class="dt-ic">${ico(c.icon)}</span><span class="dt-l">${esc(c.label)}</span>${c.badge ? `<span class="dt-n">${esc(c.badge)}</span>` : ''}</button>`).join('')}</div>`;
+  const cardsHtml = deck.map((c, idx) => c.render((idx - curIdx + deck.length) % deck.length)).join('');
+  const stage = `<div class="deck-stage" id="deck-stage" data-deck-date="${d}">${cardsHtml}</div>`;
+  return head + tabs + stage + payStripHtml(d);
+}
+/* Мягкие Web Audio микро-звуки переключения вкладок и жестов (@web_balash) */
+let UI_AC = null;
+const TAB_NOTES = { plan: 523.25, lessons: 587.33, sport: 659.25, food: 783.99, money: 880.0, work: 466.16, home: 554.37, sp: 622.25 };
+function uiSound(kind, key) {
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    if (!UI_AC) UI_AC = new AC();
+    if (UI_AC.state === 'suspended') UI_AC.resume().catch(() => {});
+    const now = UI_AC.currentTime;
+    const osc = UI_AC.createOscillator(), gain = UI_AC.createGain();
+    let f0 = TAB_NOTES[key] || 523.25, f1 = f0 * 1.04, dur = 0.048, vol = 0.032, wave = 'sine';
+    if (kind === 'deck') { f0 = key === 'work' ? 466 : key === 'home' ? 554 : 622; f1 = f0 * 1.08; dur = 0.042; vol = 0.028; wave = 'triangle'; }
+    else if (kind === 'pluck') { f0 = 330; f1 = 520; dur = 0.055; vol = 0.03; wave = 'sine'; }
+    else if (kind === 'drop') { f0 = 580; f1 = 740; dur = 0.05; vol = 0.032; wave = 'sine'; }
+    osc.type = wave;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f1, now + dur);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain); gain.connect(UI_AC.destination);
+    osc.start(now); osc.stop(now + dur + 0.01);
+  } catch (_) {}
+}
+function positionDeckPill(animate) {
+  const bar = document.getElementById('deck-tabs'), pill = document.getElementById('dt-pill');
+  if (!bar || !pill) return;
+  const active = bar.querySelector('.dt-tab.on'); if (!active) return;
+  const tint = active.classList.contains('dt-work') ? 'var(--work-tint)' : active.classList.contains('dt-home') ? 'var(--home-tint)' : 'var(--sport)';
+  pill.style.setProperty('--pt', tint);
+  const targetL = active.offsetLeft, targetW = active.offsetWidth;
+  if (!animate || !pill.offsetWidth) {
+    pill.classList.remove('stretching');
+    pill.style.left = targetL + 'px';
+    pill.style.width = targetW + 'px';
+    return;
   }
-  return head + body + (extra.length ? `<div class="stack td-extra" style="margin-bottom:14px">${extra.join('')}</div>` : '');
+  const curL = parseFloat(pill.style.left) || targetL, curW = parseFloat(pill.style.width) || targetW;
+  const minL = Math.min(curL, targetL), maxR = Math.max(curL + curW, targetL + targetW);
+  const spanW = Math.min(bar.clientWidth - 8, Math.max(targetW, (maxR - minL) * 0.78));
+  const stretchL = targetL >= curL ? curL + (targetL - curL) * 0.22 : Math.max(4, targetL);
+  clearTimeout(S.dtPillT);
+  pill.classList.add('stretching');
+  pill.style.left = stretchL + 'px';
+  pill.style.width = spanW + 'px';
+  S.dtPillT = setTimeout(() => {
+    pill.classList.remove('stretching');
+    const nowActive = bar.querySelector('.dt-tab.on');
+    if (nowActive) {
+      pill.style.left = nowActive.offsetLeft + 'px';
+      pill.style.width = nowActive.offsetWidth + 'px';
+    }
+  }, 115);
+  clearTimeout(S.dtPillSyncT);
+  S.dtPillSyncT = setTimeout(() => {
+    const nowActive = bar.querySelector('.dt-tab.on');
+    if (nowActive && pill.isConnected) {
+      pill.style.left = nowActive.offsetLeft + 'px';
+      pill.style.width = nowActive.offsetWidth + 'px';
+    }
+  }, 340);
+}
+function updateScrollFade(sc) {
+  const wrap = sc && sc.parentElement;
+  if (!wrap || !wrap.classList.contains('dc-scroll-wrap')) return;
+  const overflow = sc.scrollHeight - sc.clientHeight > 6;
+  wrap.classList.toggle('can-up', overflow && sc.scrollTop > 4);
+  wrap.classList.toggle('can-down', overflow && sc.scrollTop < sc.scrollHeight - sc.clientHeight - 4);
+}
+function wireCardScrollFades() {
+  document.querySelectorAll('.dc-scroll').forEach(sc => {
+    updateScrollFade(sc);
+    if (!sc.dataset.fadeWired) {
+      sc.dataset.fadeWired = '1';
+      sc.addEventListener('scroll', () => updateScrollFade(sc), { passive: true });
+    }
+  });
+}
+function applyDeckPositions(stage, orderIds, activeId, withSound) {
+  const cards = Array.from(stage.querySelectorAll('.deck-card'));
+  const N = orderIds.length;
+  const curIdx = Math.max(0, orderIds.indexOf(activeId));
+  S.deckCard = orderIds[curIdx];
+  cards.forEach(el => {
+    const idx = orderIds.indexOf(el.dataset.cardId);
+    const pos = (idx - curIdx + N) % N;
+    el.dataset.pos = String(pos);
+    el.classList.remove('swiping', 'fly-out', 'is-incoming');
+    el.style.transform = '';
+    el.style.opacity = '';
+  });
+  document.querySelectorAll('#deck-tabs .dt-tab').forEach(b => {
+    const on = b.dataset.card === S.deckCard;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  positionDeckPill(true);
+  wireCardScrollFades();
+  if (withSound) uiSound('deck', S.deckCard.startsWith('sport') ? 'sp' : S.deckCard);
+}
+function deckOrderOf(stage) {
+  return Array.from(document.querySelectorAll('#deck-tabs .dt-tab')).map(b => b.dataset.card);
+}
+function deckGoTo(cardId, swipeDir) {
+  const stage = document.getElementById('deck-stage'); if (!stage) return;
+  const order = deckOrderOf(stage);
+  if (order.length < 2 || !order.includes(cardId)) return;
+  if (cardId === S.deckCard) return;
+  const curEl = stage.querySelector('.deck-card[data-pos="0"]');
+  const nextEl = stage.querySelector(`.deck-card[data-card-id="${CSS.escape(cardId)}"]`);
+  if (!curEl || !nextEl) { applyDeckPositions(stage, order, cardId, true); return; }
+  const dir = swipeDir || (order.indexOf(cardId) > order.indexOf(S.deckCard) ? -1 : 1);
+  // сразу обновляем мини-вкладку и тянущуюся капсулу (мгновенный отклик < 50мс)
+  document.querySelectorAll('#deck-tabs .dt-tab').forEach(b => {
+    const on = b.dataset.card === cardId;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  positionDeckPill(true);
+  uiSound('deck', cardId.startsWith('sport') ? 'sp' : cardId);
+  nextEl.classList.add('is-incoming');
+  curEl.classList.add('fly-out');
+  curEl.style.transform = `translate3d(${dir * 108}%,12px,0) rotate(${dir * 8}deg)`;
+  curEl.style.opacity = '0';
+  nextEl.style.transform = 'translate3d(0,0,0) scale(1)';
+  nextEl.style.opacity = '1';
+  clearTimeout(S.deckT);
+  S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId, false), 195);
 }
 function wirePlanDeck() {
-  // 1. В режиме «Слайды»: подсветка активной точки и мягкий объём боковой карточки при свайпе
-  const track = document.getElementById('dc-slides-track');
-  if (track && !track.dataset.wired) {
-    track.dataset.wired = '1';
-    const updateSlides = () => {
-      const slides = Array.from(track.querySelectorAll('.dc-slide'));
-      const dots = Array.from(document.querySelectorAll('#dc-dots .dc-dot'));
-      const mid = track.scrollLeft + track.clientWidth / 2;
-      let best = 0, bestD = Infinity;
-      slides.forEach((sl, idx) => {
-        const c = sl.offsetLeft + sl.offsetWidth / 2, dist = Math.abs(c - mid);
-        if (dist < bestD) { bestD = dist; best = idx; }
-      });
-      slides.forEach((sl, idx) => sl.classList.toggle('is-side', idx !== best));
-      dots.forEach((dt, idx) => dt.classList.toggle('on', idx === best));
-    };
-    updateSlides();
-    track.addEventListener('scroll', updateSlides, { passive: true });
-  }
-  // 2. В режиме «Стопка»: горизонтальный свайп активной карточки тренировки — смахнуть к задачам с резиновой физикой
-  document.querySelectorAll('.dc-card.dc-sport.is-active[data-sport-card]').forEach(card => {
-    if (card.dataset.swipeWired) return;
-    card.dataset.swipeWired = '1';
-    let x0 = 0, y0 = 0, dx = 0, mode = null;
-    card.addEventListener('touchstart', e => {
-      if (e.touches.length !== 1 || e.target.closest('button, a, input')) return;
-      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; mode = null;
-    }, { passive: true });
-    card.addEventListener('touchmove', e => {
-      if (mode === 'v' || !x0) return;
-      const t = e.touches[0], ddx = t.clientX - x0, ddy = t.clientY - y0;
-      if (!mode) {
-        if (Math.abs(ddx) < 8 && Math.abs(ddy) < 8) return;
-        if (Math.abs(ddx) > Math.abs(ddy) * 1.25) mode = 'h'; else { mode = 'v'; return; }
+  const stage = document.getElementById('deck-stage');
+  wireCardScrollFades();
+  requestAnimationFrame(() => positionDeckPill(false));
+  if (!stage || stage.dataset.wired) return;
+  stage.dataset.wired = '1';
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, front = null, incoming = null, order = [], curIdx = 0;
+
+  const start = (cx, cy, target) => {
+    if (DRAG.lift) return;
+    if (target && target.closest && target.closest('input, textarea, select, button.td-c, button.btn')) return;
+    order = deckOrderOf(stage);
+    if (order.length < 2) return;
+    curIdx = Math.max(0, order.indexOf(S.deckCard));
+    front = stage.querySelector('.deck-card[data-pos="0"]');
+    if (!front) return;
+    clearTimeout(S.deckT);
+    x0 = cx; y0 = cy; t0 = Date.now(); dx = 0; mode = null; incoming = null;
+  };
+  const move = (cx, cy, ev) => {
+    if (!front || mode === 'v' || DRAG.lift) { if (DRAG.lift) cancel(); return; }
+    const ddx = cx - x0, ddy = cy - y0;
+    if (!mode) {
+      if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
+      if (Math.abs(ddx) > Math.abs(ddy) * 1.35) {
+        mode = 'h';
+        front.classList.add('swiping');
+      } else { mode = 'v'; return; }
+    }
+    dx = ddx;
+    const N = order.length;
+    const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
+    const nextId = order[nextIdx];
+    const nextEl = stage.querySelector(`.deck-card[data-card-id="${CSS.escape(nextId)}"]`);
+    if (incoming && incoming !== nextEl) {
+      incoming.classList.remove('is-incoming', 'swiping');
+      incoming.style.transform = ''; incoming.style.opacity = '';
+    }
+    incoming = nextEl;
+    const prog = Math.min(1, Math.abs(dx) / 165);
+    const arcY = Math.min(20, Math.abs(dx) * 0.055);
+    const rot = Math.max(-11, Math.min(11, dx * 0.036));
+    front.style.transform = `translate3d(${dx}px,${arcY.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
+    front.style.opacity = String(Math.max(0.45, 1 - prog * 0.45));
+    if (incoming) {
+      incoming.classList.add('is-incoming', 'swiping');
+      const sc = 0.955 + 0.045 * prog, ty = 11 * (1 - prog), op = 0.94 + 0.06 * prog;
+      incoming.style.transform = `translate3d(0,${ty.toFixed(1)}px,0) scale(${sc.toFixed(3)})`;
+      incoming.style.opacity = op.toFixed(3);
+    }
+    if (ev && ev.cancelable) ev.preventDefault();
+  };
+  const cancel = () => {
+    if (front) { front.classList.remove('swiping', 'fly-out'); front.style.transform = ''; front.style.opacity = ''; }
+    if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
+    front = null; incoming = null; mode = null;
+  };
+  const end = () => {
+    if (mode !== 'h' || !front) { cancel(); return; }
+    const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
+    const N = order.length;
+    if (Math.abs(dx) > 56 || (Math.abs(dx) > 26 && vx > 0.35)) {
+      const dir = dx < 0 ? -1 : 1;
+      const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
+      const nextId = order[nextIdx];
+      front.classList.remove('swiping'); front.classList.add('fly-out');
+      front.style.transform = `translate3d(${dir * 114}%,14px,0) rotate(${dir * 9}deg)`;
+      front.style.opacity = '0';
+      if (incoming) {
+        incoming.classList.remove('swiping');
+        incoming.style.transform = 'translate3d(0,0,0) scale(1)';
+        incoming.style.opacity = '1';
       }
-      dx = ddx;
-      card.style.transition = 'none';
-      card.style.transform = `translate3d(${dx}px,0,0) rotate(${(dx * 0.025).toFixed(2)}deg)`;
-      card.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 300));
-      e.preventDefault();
-    }, { passive: false });
-    const done = () => {
-      if (mode !== 'h') { mode = null; x0 = 0; return; }
-      const id = card.dataset.sportCard;
-      card.style.transition = 'transform .24s var(--ease-out), opacity .2s var(--ease-out)';
-      if (Math.abs(dx) > 78) {
-        const dir = dx < 0 ? -1 : 1;
-        card.style.transform = `translate3d(${dir * 120}%,0,0) rotate(${dir * 6}deg)`;
-        card.style.opacity = '0';
-        setTimeout(() => { S.sportTucked[id] = true; refreshPlanStage(); }, 200);
-      } else {
-        card.style.transform = ''; card.style.opacity = '';
-      }
-      mode = null; x0 = 0;
-    };
-    card.addEventListener('touchend', done);
-    card.addEventListener('touchcancel', done);
-  });
+      S.deckSwipedAt = Date.now();
+      const stRef = stage, ordRef = order.slice();
+      front = null; incoming = null; mode = null;
+      clearTimeout(S.deckT);
+      S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId, true), 190);
+    } else {
+      // резиновый пружинный возврат
+      front.classList.remove('swiping');
+      front.style.transform = ''; front.style.opacity = '';
+      if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
+      front = null; incoming = null; mode = null;
+    }
+  };
+  stage.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
+  stage.addEventListener('touchmove', e => { if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
+  stage.addEventListener('touchend', end);
+  stage.addEventListener('touchcancel', cancel);
+  stage.addEventListener('mousedown', e => { if (e.button === 0 && !e.sourceCapabilities?.firesTouchEvents) start(e.clientX, e.clientY, e.target); });
+  window.addEventListener('mousemove', e => { if (front) move(e.clientX, e.clientY, e); });
+  window.addEventListener('mouseup', () => { if (front) end(); });
 }
 function refreshPlanStage() {
   const stage = document.getElementById('plan-stage');
@@ -3341,7 +3531,7 @@ function dayTasksInSheetHtml(d) {
   const nonSport = todayItems(d, study, sport).filter(x => x.k !== 'sport');
   const workItems = nonSport.filter(x => taskPlace(x) === 'work');
   const homeItems = nonSport.filter(x => taskPlace(x) !== 'work');
-  return `<div class="dc-deck" data-deck-date="${d}">${placeCardHtml('work', d, workItems, 0, true, 'sp-td-' + d)}${placeCardHtml('home', d, homeItems, 1, false, 'sp-td-' + d)}</div>`;
+  return `<div class="dc-deck" data-deck-date="${d}">${placeCardHtml('work', d, workItems, 0, false, 'sp-td-' + d)}${placeCardHtml('home', d, homeItems, 1, false, 'sp-td-' + d)}</div>`;
 }
 function wireSportSheetSwipe() {
   const vp = document.getElementById('sp-sw-vp'), track = document.getElementById('sp-sw-track');
@@ -3522,8 +3712,8 @@ async function moveTaskPlace(evId, d, newPlace, orderedKeys) {
   if (box && S.cur && S.cur.type === 'sport') { const i = findInst(S.cur.id); if (i) box.innerHTML = dayTasksInSheetHtml(i.eff); }
 }
 
-/* ---------- перестановка удержанием (внутри списка + между карточками На работе / Дома) ---------- */
-const DRAG = { st: null, lift: false, tm: 0, until: 0 };
+/* ---------- iOS-перетаскивание удержанием (как перенос выделенного текста в другое окно на iPhone) ---------- */
+const DRAG = { st: null, lift: false, tm: 0, armTm: 0, springTm: 0, until: 0 };
 function dragFind(t) {
   if (!t || !t.closest || t.closest('input, textarea, select, .sb, .td-c, .icon-btn, .btn, a, .swap-form')) return null;
   const item = t.closest('[data-sort-item]'); if (!item || item.hasAttribute('data-sort-fixed')) return null;
@@ -3534,38 +3724,47 @@ function dragFind(t) {
 function dragDown(t, x, y) {
   dragReset();
   const f = dragFind(t); if (!f) return;
-  DRAG.st = Object.assign(f, { x, y, cx: x, cy: y });
-  DRAG.tm = setTimeout(dragLift, 280);
+  DRAG.st = Object.assign(f, { x, y, cx: x, cy: y, lx: x, vx: 0 });
+  DRAG.armTm = setTimeout(() => { if (DRAG.st && !DRAG.lift && DRAG.st.item) DRAG.st.item.classList.add('drag-arming'); }, 75);
+  DRAG.tm = setTimeout(dragLift, 260);
 }
 function dragLift() {
   const s = DRAG.st; if (!s || !s.item.isConnected) { dragReset(); return; }
+  s.item.classList.remove('drag-arming');
   const g0 = s.item.getBoundingClientRect();
-  s.sc = s.list.closest('.sheet-panel') || document.scrollingElement || document.documentElement;
-  const deck = s.list.dataset.sort === 'td' && s.list.dataset.place ? s.list.closest('.dc-deck') : null;
-  if (deck && s.item.dataset.evId) {
-    // кросс-карточное перетаскивание между «На работе» и «Дома»
-    s.cross = true;
-    s.deck = deck;
+  s.sc = s.list.closest('.dc-scroll, .sheet-panel') || document.scrollingElement || document.documentElement;
+  const isTaskPlace = s.list.dataset.sort === 'td' && !!s.list.dataset.place && !!s.item.dataset.evId;
+  if (isTaskPlace) {
+    // iPhone-стиль: плавающая стеклянная капсула с наклоном, бейджем и spring-loading мини-вкладок!
+    s.ios = true;
     s.origPlace = s.list.dataset.place;
-    s.lists = Array.from(deck.querySelectorAll('.dc-list[data-sort="td"][data-place]'));
-    s.grabX = s.cx - g0.left;
-    s.grabY = s.cy - g0.top;
-    s.g0 = g0;
+    s.date = s.list.dataset.date;
+    s.evId = s.item.dataset.evId;
+    s.stage = s.list.closest('#deck-stage') || s.list.closest('.dc-deck');
+    s.tabsBar = s.stage && s.stage.id === 'deck-stage' ? document.getElementById('deck-tabs') : null;
+    s.hoverTab = null;
+    s.springKey = '';
+    const title = ((s.item.querySelector('.td-t') || {}).textContent || '').trim() || 'Задача';
+    const pill = document.createElement('div');
+    pill.className = 'ios-drag-pill';
+    pill.style.setProperty('--dt', s.origPlace === 'work' ? 'var(--work-tint)' : 'var(--home-tint)');
+    pill.innerHTML = `<span class="idp-dot"></span><span class="idp-t">${esc(title)}</span><span class="ios-drag-badge">→</span>`;
+    document.body.appendChild(pill);
+    const pr = pill.getBoundingClientRect();
+    s.pill = pill;
+    s.pw = pr.width; s.phH = pr.height;
     const ph = document.createElement('div');
     ph.className = 'drag-ph';
     ph.style.height = g0.height + 'px';
     s.ph = ph;
+    s.item.classList.add('drag-origin');
     s.item.after(ph);
-    s.item.classList.add('drag-float');
-    s.item.style.left = g0.left + 'px';
-    s.item.style.top = g0.top + 'px';
-    s.item.style.width = g0.width + 'px';
-    s.item.style.transform = 'translate3d(0,0,0) scale(1.035)';
-    deck.classList.add('cross-dragging');
+    if (s.tabsBar) s.tabsBar.classList.add('is-dragging');
     document.body.classList.add('is-cross-drag');
     DRAG.lift = true;
-    try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
-    dragCrossMove(s.cx, s.cy);
+    uiSound('pluck');
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
+    dragIosMove(s.cx, s.cy);
     return;
   }
   s.sc.classList.add('no-anchor');
@@ -3583,34 +3782,86 @@ function dragLift() {
   try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
   dragMove(s.y);
 }
-function dragCrossMove(x, y) {
-  const s = DRAG.st; if (!s || !s.cross || !DRAG.lift) return;
-  const dx = x - s.cx, dy = y - s.cy;
-  const tx = (x - s.grabX) - s.g0.left, ty = (y - s.grabY) - s.g0.top;
-  const rot = Math.max(-2.5, Math.min(2.5, tx * 0.02));
-  s.item.style.transform = `translate3d(${tx}px,${ty}px,0) scale(1.035) rotate(${rot.toFixed(2)}deg)`;
-  void dx; void dy;
-  // определяем целевую карточку (На работе / Дома)
-  let targetList = s.ph.parentElement;
-  let bestDist = Infinity;
-  s.lists.forEach(lst => {
-    const card = lst.closest('.dc-card');
-    const r = (card || lst).getBoundingClientRect();
-    const hit = y >= r.top - 14 && y <= r.bottom + 14;
-    const dist = hit ? 0 : Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom));
-    if (dist < bestDist) { bestDist = dist; targetList = lst; }
-  });
-  s.lists.forEach(lst => {
-    const card = lst.closest('.dc-card');
-    if (card) card.classList.toggle('drop-hover', lst === targetList);
-  });
-  if (targetList) {
+function dragIosMove(x, y) {
+  const s = DRAG.st; if (!s || !s.ios || !DRAG.lift || !s.pill) return;
+  const vx = x - (s.lx || x);
+  s.lx = x;
+  s.vx = (s.vx || 0) * 0.65 + vx * 0.35;
+  const rot = Math.max(-7.5, Math.min(7.5, s.vx * 0.55));
+  const px = Math.max(10, Math.min(window.innerWidth - s.pw - 10, x - s.pw / 2));
+  const py = Math.max(12, y - s.phH - 18);
+  s.pill.style.left = px + 'px';
+  s.pill.style.top = py + 'px';
+  s.pill.style.transform = `rotate(${rot.toFixed(2)}deg)`;
+
+  // 1. Проверяем наведение на мини-вкладки сверху (как перенос текста на другое окно на iPhone)
+  let hitTab = null;
+  if (s.tabsBar) {
+    const tabs = Array.from(s.tabsBar.querySelectorAll('.dt-tab[data-drop-place]'));
+    for (const tb of tabs) {
+      const r = tb.getBoundingClientRect();
+      if (x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 16 && y <= r.bottom + 18) { hitTab = tb; break; }
+    }
+    tabs.forEach(tb => tb.classList.toggle('tab-drop-hover', tb === hitTab));
+  }
+  s.hoverTab = hitTab;
+  const activeStage = s.stage;
+  const isStacked = activeStage && activeStage.id === 'deck-stage';
+
+  // Если навели на мини-вкладку ДРУГОГО раздела — показываем iOS-бейдж «→», прячем внутрисписочный плейсхолдер и запускаем spring-loading (0.45 с → карточка перелистнётся сама)
+  if (hitTab && hitTab.dataset.dropPlace !== s.origPlace) {
+    const dest = hitTab.dataset.dropPlace;
+    if (s.ph) s.ph.style.display = 'none';
+    s.pill.classList.add('over-target');
+    s.pill.classList.toggle('to-work', dest === 'work');
+    s.pill.classList.toggle('to-home', dest === 'home');
+    if (s.springKey !== 'tab:' + dest) {
+      clearTimeout(DRAG.springTm);
+      s.springKey = 'tab:' + dest;
+      DRAG.springTm = setTimeout(() => {
+        if (DRAG.st === s && s.hoverTab === hitTab && S.deckCard !== dest) {
+          deckGoTo(dest);
+          try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
+        }
+      }, 460);
+    }
+    return;
+  }
+  if (s.ph) s.ph.style.display = '';
+  clearTimeout(DRAG.springTm);
+  s.springKey = '';
+
+  // 2. Определяем целевой список (внутри открытой карточки или второй карточки в шторке)
+  let targetList = null;
+  if (isStacked) {
+    const front = activeStage.querySelector('.deck-card[data-pos="0"]');
+    targetList = front && front.querySelector('.dc-list[data-sort="td"][data-place]');
+    activeStage.querySelectorAll('.dc-card').forEach(c => c.classList.toggle('drop-hover', c === front && targetList && targetList.dataset.place !== s.origPlace));
+  } else if (activeStage) {
+    const lists = Array.from(activeStage.querySelectorAll('.dc-list[data-sort="td"][data-place]'));
+    let bestD = Infinity;
+    lists.forEach(lst => {
+      const card = lst.closest('.dc-card'), r = (card || lst).getBoundingClientRect();
+      const d = (y >= r.top - 14 && y <= r.bottom + 14) ? 0 : Math.min(Math.abs(y - r.top), Math.abs(y - r.bottom));
+      if (d < bestD) { bestD = d; targetList = lst; }
+    });
+    lists.forEach(lst => { const c = lst.closest('.dc-card'); if (c) c.classList.toggle('drop-hover', lst === targetList && lst.dataset.place !== s.origPlace); });
+  }
+  const destPlace = targetList ? targetList.dataset.place : s.origPlace;
+  const movingOther = destPlace && destPlace !== s.origPlace;
+  s.pill.classList.toggle('over-target', !!movingOther);
+  s.pill.classList.toggle('to-work', destPlace === 'work');
+  s.pill.classList.toggle('to-home', destPlace === 'home');
+
+  if (targetList && s.ph) {
     const sibs = Array.from(targetList.children).filter(el => el.hasAttribute('data-sort-item') && el !== s.item);
     let before = null;
     for (const el of sibs) {
       const r = el.getBoundingClientRect();
       if (y < r.top + r.height / 2) { before = el; break; }
     }
+    const emptyNote = targetList.querySelector('.dc-empty-note');
+    if (emptyNote) emptyNote.style.display = 'none';
     if (before) { if (s.ph.nextElementSibling !== before) targetList.insertBefore(s.ph, before); }
     else if (s.ph.parentElement !== targetList || s.ph.nextElementSibling !== null) targetList.appendChild(s.ph);
   }
@@ -3633,23 +3884,61 @@ function dragKeep(sc, el, top0) {
 }
 function dragEnd() {
   const s = DRAG.st, lifted = DRAG.lift;
-  if (lifted && s && s.cross) {
+  clearTimeout(DRAG.armTm); clearTimeout(DRAG.springTm);
+  if (lifted && s && s.ios) {
     DRAG.until = Date.now() + 450;
-    const targetList = s.ph && s.ph.parentElement ? s.ph.parentElement : s.list;
-    const newPlace = targetList.dataset.place || s.origPlace;
-    const date = targetList.dataset.date || s.list.dataset.date;
-    const evId = s.item.dataset.evId;
-    if (s.ph && s.ph.parentElement) s.ph.replaceWith(s.item);
-    s.item.classList.remove('drag-float');
-    s.item.style.left = s.item.style.top = s.item.style.width = s.item.style.transform = '';
-    if (s.deck) s.deck.classList.remove('cross-dragging');
-    s.lists.forEach(lst => { const c = lst.closest('.dc-card'); if (c) c.classList.remove('drop-hover'); });
+    const pill = s.pill, hoverTab = s.hoverTab, date = s.date, evId = s.evId, origPlace = s.origPlace;
+    const tabDest = hoverTab && hoverTab.dataset.dropPlace ? hoverTab.dataset.dropPlace : '';
+    const phParent = s.ph && s.ph.parentElement;
+    const listDest = phParent && phParent.dataset.place ? phParent.dataset.place : origPlace;
+    const finalPlace = (tabDest && tabDest !== origPlace) ? tabDest : listDest;
+    const placeChanged = finalPlace !== origPlace;
+
+    // Определяем точку приземления iOS-капсулы (в мини-вкладку или в слот списка)
+    let destRect = null;
+    if (tabDest && tabDest !== origPlace && hoverTab) destRect = hoverTab.getBoundingClientRect();
+    else if (s.ph && s.ph.isConnected) destRect = s.ph.getBoundingClientRect();
+    if (placeChanged) uiSound('drop');
+
+    // Убираем подсветки
+    if (s.tabsBar) {
+      s.tabsBar.classList.remove('is-dragging');
+      s.tabsBar.querySelectorAll('.dt-tab').forEach(tb => tb.classList.remove('tab-drop-hover'));
+    }
+    if (s.stage) s.stage.querySelectorAll('.dc-card').forEach(c => c.classList.remove('drop-hover'));
     document.body.classList.remove('is-cross-drag');
-    const allKeys = s.lists.flatMap(lst => Array.from(lst.children).filter(el => el.hasAttribute('data-sort-item')).map(el => el.dataset.ok));
-    const placeChanged = newPlace !== s.origPlace;
+
+    // Обновляем DOM списка
+    if (!tabDest || tabDest === origPlace) {
+      if (s.ph && s.ph.parentElement) s.ph.replaceWith(s.item);
+    } else if (s.ph) {
+      s.ph.remove();
+    }
+    s.item.classList.remove('drag-origin', 'drag-arming');
+
+    const allLists = s.stage ? Array.from(s.stage.querySelectorAll('.dc-list[data-sort="td"][data-place]')) : [s.list];
+    const allKeys = allLists.flatMap(lst => Array.from(lst.children).filter(el => el.hasAttribute('data-sort-item')).map(el => el.dataset.ok));
     DRAG.st = null; DRAG.lift = false;
-    if (placeChanged && evId) moveTaskPlace(evId, date, newPlace, allKeys);
-    else saveDayOrder(date, allKeys);
+
+    // Плавный полёт iOS-капсулы в целевую вкладку/слот
+    if (pill && destRect) {
+      pill.classList.add('settling');
+      pill.style.left = (destRect.left + destRect.width / 2 - s.pw / 2) + 'px';
+      pill.style.top = (destRect.top + destRect.height / 2 - s.phH / 2) + 'px';
+      pill.style.transform = tabDest && tabDest !== origPlace ? 'scale(.42)' : 'scale(.96)';
+      pill.style.opacity = '0';
+      setTimeout(() => pill.remove(), 210);
+    } else if (pill) pill.remove();
+
+    if (placeChanged && evId) {
+      const flashTab = document.querySelector(`#deck-tabs .dt-tab[data-drop-place="${finalPlace}"]`);
+      if (flashTab) { flashTab.classList.remove('tab-drop-flash'); void flashTab.offsetWidth; flashTab.classList.add('tab-drop-flash'); }
+      moveTaskPlace(evId, date, finalPlace, allKeys).then(() => { if (S.tab === 'plan') refreshPlanStage(); });
+      // Оптимистично перерисовываем сразу, чтобы бейджи на вкладках обновились мгновенно
+      if (S.tab === 'plan') setTimeout(refreshPlanStage, 190);
+    } else if (!tabDest) {
+      saveDayOrder(date, allKeys);
+    }
     return;
   }
   if (lifted && s) {
@@ -3668,15 +3957,18 @@ function dragEnd() {
   dragReset();
 }
 function dragReset() {
-  clearTimeout(DRAG.tm);
+  clearTimeout(DRAG.tm); clearTimeout(DRAG.armTm); clearTimeout(DRAG.springTm);
   const s = DRAG.st;
   if (s) {
-    if (s.cross) {
-      if (s.ph && s.ph.parentElement) s.ph.replaceWith(s.item);
-      s.item.classList.remove('drag-float');
-      s.item.style.left = s.item.style.top = s.item.style.width = s.item.style.transform = '';
-      if (s.deck) s.deck.classList.remove('cross-dragging');
-      (s.lists || []).forEach(lst => { const c = lst.closest('.dc-card'); if (c) c.classList.remove('drop-hover'); });
+    s.item && s.item.classList.remove('drag-arming', 'drag-origin');
+    if (s.ios) {
+      if (s.pill) s.pill.remove();
+      if (s.ph && s.ph.parentElement) s.ph.remove();
+      if (s.tabsBar) {
+        s.tabsBar.classList.remove('is-dragging');
+        s.tabsBar.querySelectorAll('.dt-tab').forEach(tb => tb.classList.remove('tab-drop-hover'));
+      }
+      if (s.stage) s.stage.querySelectorAll('.dc-card').forEach(c => c.classList.remove('drop-hover'));
       document.body.classList.remove('is-cross-drag');
     } else {
       (s.items || []).forEach(el => { el.style.transform = ''; el.classList.remove('lifted'); });
@@ -3705,7 +3997,7 @@ document.addEventListener('touchmove', e => {
   s.cx = t.clientX; s.cy = t.clientY;
   if (!DRAG.lift) { if (Math.abs(t.clientY - s.y) > 10 || Math.abs(t.clientX - s.x) > 10) dragReset(); return; }
   e.preventDefault();
-  if (s.cross) dragCrossMove(t.clientX, t.clientY); else dragMove(t.clientY);
+  if (s.ios) dragIosMove(t.clientX, t.clientY); else dragMove(t.clientY);
 }, { passive: false });
 document.addEventListener('touchend', dragEnd);
 document.addEventListener('touchcancel', dragReset);
@@ -3715,12 +4007,12 @@ document.addEventListener('mousemove', e => {
   s.cx = e.clientX; s.cy = e.clientY;
   if (!DRAG.lift) { if (Math.abs(e.clientY - s.y) > 10 || Math.abs(e.clientX - s.x) > 10) dragReset(); return; }
   e.preventDefault();
-  if (s.cross) dragCrossMove(e.clientX, e.clientY); else dragMove(e.clientY);
+  if (s.ios) dragIosMove(e.clientX, e.clientY); else dragMove(e.clientY);
 });
 document.addEventListener('mouseup', () => { if (DRAG.st) dragEnd(); });
 document.addEventListener('contextmenu', e => { if (DRAG.st) e.preventDefault(); });
-// после перетаскивания не нажимать то, над чем отпустил палец
-document.addEventListener('click', e => { if (Date.now() < DRAG.until) { e.preventDefault(); e.stopPropagation(); } }, true);
+// после перетаскивания или свайпа карточки не нажимать то, над чем отпустил палец
+document.addEventListener('click', e => { if (Date.now() < DRAG.until || (S.deckSwipedAt && Date.now() - S.deckSwipedAt < 260)) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 /* ---------- calendar ---------- */
 function sportMark(d, list) {
@@ -4339,20 +4631,52 @@ function openSheet(html, keepScroll, mode) {
   const panel = sh.querySelector('.sheet-panel');
   const top = panel.scrollTop;
   const wasHidden = sh.hidden, key = sheetKey(html), restoring = NAV.noPush;
+  const isDrawer = mode === 'drawer';
+  clearTimeout(S.sheetCloseT);
+  panel.classList.remove('closing', 'flip-anim');
   NAV.noPush = false;
-  if (wasHidden) { NAV.stack = []; histPush('sheet'); }
+  if (wasHidden) { NAV.stack = []; histPush('sheet'); S.sheetOrigin = S.lastOriginRect || null; S.lastOriginRect = null; }
   else if (key !== NAV.key) {
     const at = NAV.stack.findIndex(e => e.key === key);
     if (at >= 0) NAV.stack.length = at;
     else if (!restoring) { NAV.stack.push(navSnap(panel)); if (NAV.stack.length > 8) NAV.stack.shift(); }
   }
+  sh.classList.toggle('is-drawer', isDrawer);
+  panel.classList.toggle('drawer-mode', isDrawer);
   panel.classList.toggle('chat-mode', mode === 'chat');
   $('#sheet-body').innerHTML = html;
   sh.hidden = false;
-  document.body.classList.add('locked');
+  document.body.classList.add('locked', 'sheet-depth');
   panel.scrollTop = restoring && NAV.top != null ? NAV.top : keepScroll && !wasHidden ? top : 0;
   NAV.top = null;
-  if (wasHidden && panel.style) { panel.style.transform = ''; panel.classList.remove('drag', 'snap'); }
+  if (wasHidden && panel.style) {
+    panel.style.transform = ''; panel.style.transformOrigin = ''; panel.style.opacity = '';
+    panel.classList.remove('drag', 'snap');
+    // Непрерывный FLIP-переход из координат нажатой карточки/кнопки (@web_balash)
+    const orig = !isDrawer ? S.sheetOrigin : null;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (orig && !reduced && orig.width > 12 && orig.height > 12) {
+      const pr = panel.getBoundingClientRect();
+      if (pr.width > 0 && pr.height > 0) {
+        const dx = (orig.left + orig.width / 2) - (pr.left + pr.width / 2);
+        const dy = (orig.top + orig.height / 2) - (pr.top + pr.height / 2);
+        const sx = Math.max(0.42, Math.min(0.94, orig.width / pr.width));
+        const sy = Math.max(0.32, Math.min(0.92, orig.height / pr.height));
+        panel.classList.add('flip-anim');
+        panel.style.transition = 'none';
+        panel.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`;
+        panel.style.opacity = '0.5';
+        void panel.offsetWidth;
+        panel.style.transition = 'transform .28s cubic-bezier(.22,1,.36,1), opacity .22s cubic-bezier(.22,1,.36,1)';
+        panel.style.transform = 'translate3d(0,0,0) scale(1)';
+        panel.style.opacity = '1';
+        setTimeout(() => {
+          panel.style.transition = ''; panel.style.transform = ''; panel.style.opacity = '';
+          panel.classList.remove('flip-anim');
+        }, 300);
+      }
+    }
+  }
   if (wasHidden) setTimeout(() => { if (panel.contains(document.activeElement) && document.activeElement !== panel) return; try { panel.focus({ preventScroll: true }); } catch (_) { panel.focus(); } }, 20);
   NAV.key = key; NAV.cur = S.cur;
   Promise.resolve().then(() => { if (NAV.key === key) NAV.cur = S.cur; });
@@ -4392,16 +4716,41 @@ function navBack() {
 // Сохранили на вложенном экране — вернуться на предыдущий (он откроется со свежими данными), а не закрывать всю шторку
 function sheetDone() { if (NAV.stack.length) navBack(); else closeSheet(); }
 function closeSheet() {
+  const sh = $('#sheet'), p = document.querySelector('.sheet-panel');
   const wasSport = S.cur && S.cur.type === 'sport';
   if (wasSport) { try { saveDraftNow(false); } catch (_) {} }
   // закрыли не кнопкой «Назад» телефона — убрать и свою запись из истории, иначе «Назад» сработает вхолостую
-  if (!HIST.closing && !$('#sheet').hidden && history.state && history.state.bj === 'sheet') { HIST.mute++; try { history.back(); } catch (_) { HIST.mute--; } }
+  if (!HIST.closing && !sh.hidden && history.state && history.state.bj === 'sheet') { HIST.mute++; try { history.back(); } catch (_) { HIST.mute--; } }
   sheetLeave();
   NAV.stack = []; NAV.key = ''; NAV.cur = null; NAV.noPush = false; NAV.top = null; navUi();
-  S.cur = null; $('#sheet').hidden = true; document.body.classList.remove('locked');
-  const p = document.querySelector('.sheet-panel'); if (p && p.style) { p.style.transform = ''; p.classList.remove('drag', 'snap', 'chat-mode'); }
-  vvFit();
-  if (wasSport && S.tab === 'plan' && S.dirty.has('plan')) { S.dirty.delete('plan'); refreshPlanStage(); }
+  S.cur = null;
+  document.body.classList.remove('locked', 'sheet-depth');
+  const finish = () => {
+    sh.hidden = true; sh.classList.remove('is-drawer');
+    if (p && p.style) { p.style.transform = ''; p.style.opacity = ''; p.style.transition = ''; p.classList.remove('drag', 'snap', 'chat-mode', 'drawer-mode', 'closing', 'flip-anim'); }
+    S.sheetOrigin = null;
+    vvFit();
+    if (wasSport && S.tab === 'plan' && S.dirty.has('plan')) { S.dirty.delete('plan'); refreshPlanStage(); }
+  };
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!sh.hidden && p && !reduced && !p.classList.contains('snap')) {
+    p.classList.add('closing');
+    if (!p.classList.contains('drawer-mode')) {
+      const orig = S.sheetOrigin, pr = p.getBoundingClientRect();
+      if (orig && pr.width > 0 && pr.height > 0) {
+        const dx = (orig.left + orig.width / 2) - (pr.left + pr.width / 2);
+        const dy = (orig.top + orig.height / 2) - (pr.top + pr.height / 2);
+        p.style.transform = `translate3d(${(dx * 0.45).toFixed(1)}px,${(dy * 0.45).toFixed(1)}px,0) scale(0.86)`;
+      } else {
+        p.style.transform = 'translateY(28px) scale(0.97)';
+      }
+      p.style.opacity = '0';
+    }
+    clearTimeout(S.sheetCloseT);
+    S.sheetCloseT = setTimeout(finish, 175);
+  } else {
+    finish();
+  }
 }
 // чат: шторка подстраивается под экранную клавиатуру (iOS сдвигает только видимую область)
 function vvFit() {
@@ -4415,9 +4764,9 @@ if (window.visualViewport) { window.visualViewport.addEventListener('resize', vv
 (function sheetSwipe() {
   const panel = document.querySelector('.sheet-panel');
   if (!panel || !panel.addEventListener) return;
-  let y0 = 0, x0 = 0, dy = 0, mode = null, fromTop = false;
+  let y0 = 0, x0 = 0, dy = 0, dx = 0, mode = null, fromTop = false;
   panel.addEventListener('touchstart', e => {
-    const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; dy = 0; mode = null;
+    const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; dy = 0; dx = 0; mode = null;
     fromTop = !!(e.target.closest && e.target.closest('#sheet-top'));
     if (e.target.closest && e.target.closest('input,textarea,select,.rc-photos,.md pre,.md table')) mode = 'skip';
   }, { passive: true });
@@ -4426,16 +4775,30 @@ if (window.visualViewport) { window.visualViewport.addEventListener('resize', vv
     const t = e.touches[0], ddy = t.clientY - y0, ddx = t.clientX - x0;
     if (DRAG.lift) { mode = 'skip'; return; }
     if (DRAG.st && Math.abs(ddy) < 10 && Math.abs(ddx) < 10) return;
+    const isDrawer = panel.classList.contains('drawer-mode');
     if (!mode) {
       if (Math.abs(ddy) < 6 && Math.abs(ddx) < 6) return;
-      if (ddy > 0 && Math.abs(ddy) > Math.abs(ddx) && (fromTop || (panel.scrollTop <= 0 && !panel.classList.contains('chat-mode')))) { mode = 'drag'; panel.classList.add('drag'); panel.classList.remove('snap'); }
+      if (isDrawer && ddx > 0 && Math.abs(ddx) > Math.abs(ddy) * 1.2) { mode = 'drawer-drag'; panel.classList.add('drag'); panel.classList.remove('snap'); }
+      else if (!isDrawer && ddy > 0 && Math.abs(ddy) > Math.abs(ddx) && (fromTop || (panel.scrollTop <= 0 && !panel.classList.contains('chat-mode')))) { mode = 'drag'; panel.classList.add('drag'); panel.classList.remove('snap'); }
       else { mode = 'scroll'; return; }
+    }
+    if (mode === 'drawer-drag') {
+      dx = Math.max(0, ddx);
+      panel.style.transform = `translateX(${dx}px)`;
+      e.preventDefault();
+      return;
     }
     dy = Math.max(0, ddy);
     panel.style.transform = `translateY(${dy}px)`;
     e.preventDefault();
   }, { passive: false });
   const end = () => {
+    if (mode === 'drawer-drag') {
+      panel.classList.remove('drag'); panel.classList.add('snap');
+      if (dx > 85) { panel.style.transform = 'translateX(106%)'; setTimeout(NAV.stack.length ? navBack : closeSheet, 175); }
+      else panel.style.transform = '';
+      mode = null; return;
+    }
     if (mode !== 'drag') { mode = null; return; }
     panel.classList.remove('drag'); panel.classList.add('snap');
     if (dy > 110) { panel.style.transform = 'translateY(100%)'; setTimeout(NAV.stack.length ? navBack : closeSheet, 180); }
@@ -6180,8 +6543,59 @@ function openExPicker(instId, bi) {
 
 /* ---------- events wiring ---------- */
 const TABS = ['plan', 'cal', 'lessons', 'sport', 'food', 'money'];
-function setTab(t) {
+const NAV_ORDER = ['plan', 'lessons', 'sport', 'food', 'money'];
+function moveNavPill(nav, animate) {
+  const pill = document.getElementById('tabs-pill'); if (!pill) return;
+  const idx = NAV_ORDER.indexOf(nav);
+  if (idx < 0) { pill.style.opacity = '0'; return; }
+  pill.style.opacity = '1';
+  const prevIdx = S.navIdx != null ? S.navIdx : idx;
+  S.navIdx = idx;
+  const targetL = idx * 20;
+  if (!animate || prevIdx === idx) {
+    pill.classList.remove('stretching');
+    pill.style.left = targetL + '%';
+    pill.style.width = '20%';
+    return;
+  }
+  // Stretchy highlight (@arshan.adili): капсула растягивается к целевой вкладке, затем пружинно схлопывается
+  const goingRight = idx > prevIdx;
+  const span = Math.min(48, 20 + Math.abs(idx - prevIdx) * 14);
+  const midL = goingRight ? (prevIdx * 20 + (targetL - prevIdx * 20) * 0.28) : Math.max(0, targetL);
+  clearTimeout(S.navPillT);
+  pill.classList.add('stretching');
+  pill.style.left = midL.toFixed(1) + '%';
+  pill.style.width = span.toFixed(1) + '%';
+  S.navPillT = setTimeout(() => {
+    pill.classList.remove('stretching');
+    pill.style.left = targetL + '%';
+    pill.style.width = '20%';
+  }, 115);
+}
+(function wireBendingTabs() {
+  const bar = document.getElementById('tabs'); if (!bar) return;
+  const bend = (e) => {
+    const btn = e.target && e.target.closest && e.target.closest('.tab-btn'); if (!btn) return;
+    const r = bar.getBoundingClientRect();
+    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+    const rel = Math.max(-1, Math.min(1, ((cx - r.left) / Math.max(1, r.width) - 0.5) * 2));
+    bar.style.setProperty('--tap-x', ((cx - r.left) / Math.max(1, r.width) * 100).toFixed(1) + '%');
+    bar.classList.add('bending');
+    bar.style.transform = `perspective(540px) rotateY(${(rel * 3.6).toFixed(2)}deg) rotateX(2.4deg) translateY(1.5px) scale(0.992)`;
+  };
+  const release = () => {
+    if (!bar.classList.contains('bending')) return;
+    bar.classList.remove('bending');
+    bar.style.transform = '';
+  };
+  bar.addEventListener('pointerdown', bend, { passive: true });
+  bar.addEventListener('pointerup', release, { passive: true });
+  bar.addEventListener('pointercancel', release, { passive: true });
+  bar.addEventListener('pointerleave', release, { passive: true });
+})();
+function setTab(t, userAction) {
   if (!TABS.includes(t)) t = 'plan';
+  const prevTab = S.tab;
   const sheetOpen = !$('#sheet').hidden, st = history.state && history.state.bj;
   if (!HIST.tabPop && !sheetOpen) {
     if (t !== 'plan' && st !== 'tab') histPush('tab');
@@ -6190,11 +6604,28 @@ function setTab(t) {
   S.tab = t;
   document.body.dataset.tab = t;
   if (S.dirty.has(t)) renderTab(t);
-  TABS.forEach(x => { $('#tab-' + x).hidden = x !== t; });
+  TABS.forEach(x => {
+    const sec = $('#tab-' + x);
+    sec.hidden = x !== t;
+    sec.classList.remove('tab-ctx-r', 'tab-ctx-l', 'cal-expand');
+  });
+  const activeSec = $('#tab-' + t);
+  if (activeSec && prevTab && prevTab !== t) {
+    void activeSec.offsetWidth;
+    if (t === 'cal') activeSec.classList.add('cal-expand');
+    else {
+      const pi = NAV_ORDER.indexOf(prevTab === 'cal' ? 'plan' : prevTab);
+      const ni = NAV_ORDER.indexOf(t);
+      if (pi >= 0 && ni >= 0 && pi !== ni) activeSec.classList.add(ni > pi ? 'tab-ctx-r' : 'tab-ctx-l');
+    }
+  }
   const nav = t === 'cal' ? 'plan' : t;  // календарь открывается из «Плана» — в меню горит «План»
   document.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === nav)));
+  moveNavPill(nav, !!(userAction && prevTab && prevTab !== t));
+  if (userAction && prevTab && prevTab !== t) uiSound('tab', nav);
   LS.set('bj-tab', t);
   window.scrollTo(0, 0);
+  if (t === 'plan') requestAnimationFrame(() => { positionDeckPill(false); wireCardScrollFades(); });
   if (t === 'lessons' && S.ready) loadNotes();
 }
 async function shiftPeriod(delta) {
@@ -6208,24 +6639,18 @@ document.addEventListener('click', async ev => {
   const a = b.dataset.action, d = b.dataset.date, id = b.dataset.id;
   if (b.disabled) return;
   if (a === 'day' && S.swipedAt && Date.now() - S.swipedAt < 400) return;
+  // Сохраняем геометрию источника клика для непрерывного FLIP-раскрытия шторки (@web_balash)
+  try {
+    const srcEl = b.closest('.dc-card, .row, .tile, .ms, .pay-mini, .en-card, .pf-card, .bk-mini, .mi') || b;
+    const r = srcEl.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) S.lastOriginRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+  } catch (_) {}
   switch (a) {
-    case 'tab': setTab(b.dataset.tab); break;
-    case 'cal-open': S.calMonth = monthKey(S.planDate || today()); S.dirty.add('cal'); setTab('cal'); break;
+    case 'tab': setTab(b.dataset.tab, true); break;
+    case 'cal-open': S.calMonth = monthKey(S.planDate || today()); S.dirty.add('cal'); setTab('cal', true); break;
     case 'plan-day': selectPlanDate(d); break;
     case 'plan-today': selectPlanDate(today()); break;
-    case 'plan-view': { S.planView = b.dataset.view === 'slides' ? 'slides' : 'cards'; LS.set('bj-plan-view', S.planView); refreshPlanStage(); break; }
-    case 'dc-slide-go': {
-      const tr = document.getElementById('dc-slides-track'), idx = Number(b.dataset.idx) || 0;
-      const sl = tr && tr.querySelectorAll('.dc-slide')[idx];
-      if (tr && sl) tr.scrollTo({ left: sl.offsetLeft - 16, behavior: 'smooth' });
-      break;
-    }
-    case 'sp-tuck-toggle': { if (id) { S.sportTucked[id] = !S.sportTucked[id]; refreshPlanStage(); } break; }
-    case 'dc-empty-plus': {
-      const card = b.closest('.dc-card');
-      if (card) { card.classList.toggle('show-add'); const inp = card.querySelector('.td-add-in'); if (card.classList.contains('show-add') && inp) inp.focus(); }
-      break;
-    }
+    case 'deck-go': if (b.dataset.card) deckGoTo(b.dataset.card); break;
     case 'sp-pane': setSportSheetPane(b.dataset.pane || 'wk'); break;
     case 'ev-place': {
       if (S.cur && S.cur.type === 'event') {
@@ -6974,6 +7399,7 @@ const ICP = {
   briefcase: '<rect x="3" y="7.5" width="18" height="12.5" rx="2.5"/><path d="M8.5 7.5V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5v2M3 12.5h18"/>',
   home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/><path d="M9.5 20.5v-6h5v6"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><circle cx="8.5" cy="13.5" r="1"/><circle cx="12" cy="13.5" r="1"/><circle cx="15.5" cy="13.5" r="1"/><circle cx="8.5" cy="17" r="1"/><circle cx="12" cy="17" r="1"/>',
+  wallet: '<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M15.5 14.5h2"/>',
   layers: '<rect x="4" y="4" width="16" height="6.5" rx="2"/><rect x="4" y="13.5" width="16" height="6.5" rx="2"/>',
   slides: '<rect x="3" y="5" width="12.5" height="14" rx="2.5"/><path d="M18.5 7.5v9"/>'
 };
@@ -7278,7 +7704,7 @@ function openMenu() {
     ['demo-toggle', 'film', demo() ? 'Демо: вкл' : 'Демо-режим', demo() ? 'нажми, чтобы выключить' : 'скрыть долги', demo() ? 'c-red' : 'c-gray'],
     ['settings', 'gear', 'GitHub', S.lastLoad ? 'обновлено ' + hhmm(new Date(S.lastLoad)) : 'подключение', 'c-gray']
   ]);
-  openSheet(`<h2 class="sh-title">Меню</h2><div id="cu-box">${usageHtml()}</div><div class="menu-grid">${items.map(([a, i, t, sub, c, extra]) => `<button type="button" class="mi ${c}" data-action="${a}" ${extra || ''}><span class="mi-ic">${ico(i)}</span><span class="mi-t">${esc(t)}</span>${sub ? `<span class="mi-s">${esc(sub)}</span>` : ''}</button>`).join('')}</div>`);
+  openSheet(`<h2 class="sh-title">Меню</h2><div id="cu-box">${usageHtml()}</div><div class="menu-grid">${items.map(([a, i, t, sub, c, extra]) => `<button type="button" class="mi ${c}" data-action="${a}" ${extra || ''}><span class="mi-ic">${ico(i)}</span><span class="mi-t">${esc(t)}</span>${sub ? `<span class="mi-s">${esc(sub)}</span>` : ''}</button>`).join('')}</div>`, false, 'drawer');
 }
 
 /* ---------- пульт ноутбука (03.11.2026) ----------
