@@ -7288,6 +7288,18 @@ async function copyText(txt) {
   try { document.execCommand('copy'); toast('Текст скопирован'); } catch (_) { toast('Выдели текст и скопируй'); }
   ta.remove();
 }
+function cleanCopyNote(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  s = s.replace(/^(?:Antigravity|Claude)\s*\|\s*/i, '');
+  s = s.replace(/^(?:из\s+[^\n|]*?по\s+просьбе\s+Олега)\s*\|\s*/i, '');
+  s = s.replace(/^(?:поставлено\s+\d{1,2}\.\d{1,2}(?:\.\d{2,4})?\s+по\s+просьбе\s+Олега|со\s+слов\s+Олега\s+\d{1,2}\.\d{1,2}(?:\.\d{2,4})?)\s*/i, '');
+  s = s.replace(/^\((?:[^()]*?(?:без\s+уведомлени|на\s+январск|по\s+просьбе)[^()]*)\)\s*[.,;:-]?\s*/i, '');
+  s = s.replace(/^[\s.,;:|—–-]+/, '').trim();
+  const m = /^\(([^()]+)\)\.?$/.exec(s);
+  if (m) s = m[1].trim();
+  return s;
+}
 function openTaskDetail(evId, evDate) {
   const ev = S.events.find(e => e.id === evId);
   if (!ev) return;
@@ -7296,11 +7308,12 @@ function openTaskDetail(evId, evDate) {
   const place = taskPlace({ ev, title: ev.title });
   const placeLabel = place === 'work' ? 'На работе' : 'Дома';
   const title = evTitle(ev);
-  const note = String(ev.note || '').trim();
+  const rawNote = String(ev.note || '').trim();
+  const note = cleanCopyNote(rawNote);
   const fullText = [title, note].filter(Boolean).join('\n\n');
-  const urls = extractUrls(fullText);
+  const urls = extractUrls([title, rawNote].filter(Boolean).join('\n'));
   // Ищем связанное дело из deals.json, если задача относится к проекту
-  const low = fullText.toLowerCase();
+  const low = ([title, rawNote].join(' ')).toLowerCase();
   const relatedDeal = ((S.deals && S.deals.deals) || []).find(dl =>
     (dl.id === 'iishka' && /иишечк|aione|rag|wol|openwrt/.test(low)) ||
     (dl.id === 'ai-hub' && /офлайн-хаб|ии-хаб|миш|tinyasr|crm/.test(low)) ||
