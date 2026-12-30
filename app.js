@@ -3533,10 +3533,9 @@ function positionDeckPill(animate) {
   const active = bar.querySelector('.dt-tab.on'); if (!active) return;
   const tint = active.classList.contains('dt-work') ? 'var(--work-tint)' : active.classList.contains('dt-home') ? 'var(--home-tint)' : 'var(--sport)';
   pill.style.setProperty('--pt', tint);
-  const dx = active.offsetLeft - 4, w = active.offsetWidth;
+  const dx = active.offsetLeft - 4, sx = Math.max(0.1, active.offsetWidth / 100);
   if (!animate) pill.style.transition = 'none';
-  pill.style.transform = `translate3d(${dx}px,0,0)`;
-  pill.style.width = w + 'px';
+  pill.style.transform = `translate3d(${dx}px,0,0) scaleX(${sx.toFixed(4)})`;
   if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
 }
 function updateScrollFade(sc) {
@@ -3551,7 +3550,10 @@ function wireCardScrollFades() {
     updateScrollFade(sc);
     if (!sc.dataset.fadeWired) {
       sc.dataset.fadeWired = '1';
-      sc.addEventListener('scroll', () => updateScrollFade(sc), { passive: true });
+      sc.addEventListener('scroll', () => {
+        if (sc._fadeRaf) return;
+        sc._fadeRaf = requestAnimationFrame(() => { sc._fadeRaf = 0; updateScrollFade(sc); });
+      }, { passive: true });
       // Надёжная передача скролла всей странице, когда список внутри карточки докручен до края (iOS Safari + Desktop)
       let ty0 = 0, ly = 0, atTop0 = false, atBot0 = false, handoff = false, vy = 0;
       sc.addEventListener('touchstart', e => {
@@ -3655,19 +3657,65 @@ function wirePlanDeck() {
   if (!stage || stage.dataset.wired) return;
   stage.dataset.wired = '1';
   let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, front = null, incoming = null, third = null, order = [], curIdx = 0, startedOnIn = false;
+  let cardNextL = null, cardNextR = null, cardThirdL = null, cardThirdR = null, rafId = 0, pendDx = 0;
 
+  const paintDrag = () => {
+    rafId = 0;
+    if (!front || mode !== 'h') return;
+    const d = pendDx;
+    const nextEl = d < 0 ? cardNextL : cardNextR;
+    const thirdEl = d < 0 ? cardThirdL : cardThirdR;
+    if (incoming && incoming !== nextEl) {
+      incoming.classList.remove('is-incoming', 'swiping');
+      incoming.style.transform = ''; incoming.style.opacity = '';
+    }
+    if (nextEl && incoming !== nextEl) { nextEl.classList.add('is-incoming', 'swiping'); }
+    incoming = nextEl;
+    if (third && third !== thirdEl) {
+      third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = '';
+    }
+    if (thirdEl && third !== thirdEl) { thirdEl.classList.add('swiping'); }
+    third = thirdEl;
+
+    const prog = Math.min(1, Math.abs(d) / 185);
+    const ease = 1 - (1 - prog) * (1 - prog);
+    const arcY = Math.min(14, Math.abs(d) * 0.036);
+    const rot = Math.max(-7.5, Math.min(7.5, d * 0.024));
+    front.style.transform = `translate3d(${d.toFixed(1)}px,${arcY.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
+    front.style.opacity = (Math.max(0.55, 1 - ease * 0.38)).toFixed(3);
+    if (incoming) {
+      const sc = 0.955 + 0.045 * ease, ty = 14 * (1 - ease), op = 0.96 + 0.04 * ease;
+      incoming.style.transform = `translate3d(0,${ty.toFixed(1)}px,0) scale(${sc.toFixed(4)})`;
+      incoming.style.opacity = op.toFixed(3);
+    }
+    if (third) {
+      const sc3 = 0.91 + 0.045 * ease, ty3 = 26 - 12 * ease, op3 = 0.84 + 0.12 * ease;
+      third.style.transform = `translate3d(0,${ty3.toFixed(1)}px,0) scale(${sc3.toFixed(4)})`;
+      third.style.opacity = op3.toFixed(3);
+    }
+  };
   const start = (cx, cy, target) => {
     if (DRAG.lift) return;
     if (target && target.closest && target.closest('textarea, select, button.td-c, button.btn')) return;
     startedOnIn = !!(target && target.closest && target.closest('input, button.sb'));
     if (startedOnIn && !(target && target.closest && target.closest('.dc-sport.is-expanded'))) return;
     order = deckOrderOf(stage);
-    if (order.length < 2) return;
+    const N = order.length;
+    if (N < 2) return;
     curIdx = Math.max(0, order.indexOf(S.deckCard));
     front = stage.querySelector('.deck-card[data-pos="0"]');
     if (!front) return;
+    // Предварительно кешируем DOM-узлы на touchstart — 0 querySelector во время свайпа (120 Гц!)
+    const byId = id => stage.querySelector(`.deck-card[data-card-id="${CSS.escape(id)}"]`);
+    cardNextL = byId(order[(curIdx + 1) % N]);
+    cardNextR = byId(order[(curIdx - 1 + N) % N]);
+    cardThirdL = N > 2 ? byId(order[(curIdx + 2) % N]) : null;
+    cardThirdR = N > 2 ? byId(order[(curIdx - 2 + N) % N]) : null;
+    if (cardThirdL === front || cardThirdL === cardNextL) cardThirdL = null;
+    if (cardThirdR === front || cardThirdR === cardNextR) cardThirdR = null;
     clearTimeout(S.deckT);
-    x0 = cx; y0 = cy; t0 = Date.now(); dx = 0; mode = null; incoming = null; third = null;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    x0 = cx; y0 = cy; t0 = Date.now(); dx = 0; pendDx = 0; mode = null; incoming = null; third = null;
   };
   const move = (cx, cy, ev) => {
     if (!front || mode === 'v' || DRAG.lift) { if (DRAG.lift) cancel(); return; }
@@ -3683,49 +3731,19 @@ function wirePlanDeck() {
       } else if (Math.abs(ddy) >= 10) { mode = 'v'; return; }
       else return;
     }
-    dx = ddx;
-    const N = order.length;
-    const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
-    const nextId = order[nextIdx];
-    const nextEl = stage.querySelector(`.deck-card[data-card-id="${CSS.escape(nextId)}"]`);
-    if (incoming && incoming !== nextEl) {
-      incoming.classList.remove('is-incoming', 'swiping');
-      incoming.style.transform = ''; incoming.style.opacity = '';
-    }
-    incoming = nextEl;
-    const thirdEl = N > 2 ? stage.querySelector(`.deck-card[data-card-id="${CSS.escape(order[(nextIdx + (dx < 0 ? 1 : N - 1)) % N])}"]`) : null;
-    if (third && third !== thirdEl) {
-      third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = '';
-    }
-    third = thirdEl !== front && thirdEl !== incoming ? thirdEl : null;
-
-    const prog = Math.min(1, Math.abs(dx) / 185);
-    const ease = 1 - Math.pow(1 - prog, 2);
-    const arcY = Math.min(14, Math.abs(dx) * 0.036);
-    const rot = Math.max(-7.5, Math.min(7.5, dx * 0.024));
-    front.style.transform = `translate3d(${dx.toFixed(1)}px,${arcY.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
-    front.style.opacity = String(Math.max(0.55, 1 - ease * 0.38));
-    if (incoming) {
-      incoming.classList.add('is-incoming', 'swiping');
-      const sc = 0.955 + 0.045 * ease, ty = 14 * (1 - ease), op = 0.96 + 0.04 * ease;
-      incoming.style.transform = `translate3d(0,${ty.toFixed(1)}px,0) scale(${sc.toFixed(4)})`;
-      incoming.style.opacity = op.toFixed(3);
-    }
-    if (third) {
-      third.classList.add('swiping');
-      const sc3 = 0.91 + 0.045 * ease, ty3 = 26 - 12 * ease, op3 = 0.84 + 0.12 * ease;
-      third.style.transform = `translate3d(0,${ty3.toFixed(1)}px,0) scale(${sc3.toFixed(4)})`;
-      third.style.opacity = op3.toFixed(3);
-    }
+    dx = pendDx = ddx;
+    if (!rafId) rafId = requestAnimationFrame(paintDrag);
     if (ev && ev.cancelable) ev.preventDefault();
   };
   const cancel = () => {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (front) { front.classList.remove('swiping', 'fly-out'); front.style.transform = ''; front.style.opacity = ''; }
     if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
     if (third) { third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = ''; }
-    front = null; incoming = null; third = null; mode = null; startedOnIn = false;
+    front = null; incoming = null; third = null; cardNextL = cardNextR = cardThirdL = cardThirdR = null; mode = null; startedOnIn = false;
   };
   const end = () => {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     if (mode !== 'h' || !front) { cancel(); return; }
     const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
     const N = order.length;
@@ -3734,27 +3752,28 @@ function wirePlanDeck() {
       const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
       const nextId = order[nextIdx];
       const flown = front;
-      // Сразу переводим верхнюю капсулу вкладок и высоту стопки (0 мс задержки!)
+      const inc = dx < 0 ? cardNextL : cardNextR;
+      const thd = dx < 0 ? cardThirdL : cardThirdR;
       setDeckTabUi(nextId);
-      const nextExp = !!(incoming && incoming.classList.contains('dc-sport') && incoming.classList.contains('is-expanded'));
+      const nextExp = !!(inc && inc.classList.contains('dc-sport') && inc.classList.contains('is-expanded'));
       stage.classList.toggle('has-expanded-sport', nextExp);
       const ps = document.getElementById('plan-stage'); if (ps) ps.classList.toggle('sport-expanded', nextExp);
       flown.classList.remove('swiping'); flown.classList.add('fly-out');
       flown.style.transform = `translate3d(${dir * 108}%,10px,0) rotate(${dir * 6}deg)`;
       flown.style.opacity = '0';
-      if (incoming) {
-        incoming.classList.remove('swiping');
-        incoming.style.transform = 'translate3d(0,0,0) scale(1)';
-        incoming.style.opacity = '1';
+      if (inc) {
+        inc.classList.add('is-incoming'); inc.classList.remove('swiping');
+        inc.style.transform = 'translate3d(0,0,0) scale(1)';
+        inc.style.opacity = '1';
       }
-      if (third) {
-        third.classList.remove('swiping');
-        third.style.transform = 'translate3d(0,14px,0) scale(.955)';
-        third.style.opacity = '0.96';
+      if (thd) {
+        thd.classList.remove('swiping');
+        thd.style.transform = 'translate3d(0,14px,0) scale(.955)';
+        thd.style.opacity = '0.96';
       }
       S.deckSwipedAt = Date.now();
       const stRef = stage, ordRef = order.slice();
-      front = null; incoming = null; third = null; mode = null; startedOnIn = false;
+      front = null; incoming = null; third = null; cardNextL = cardNextR = cardThirdL = cardThirdR = null; mode = null; startedOnIn = false;
       clearTimeout(S.deckT);
       S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId, flown), 285);
     } else {
@@ -3762,7 +3781,7 @@ function wirePlanDeck() {
       front.style.transform = ''; front.style.opacity = '';
       if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
       if (third) { third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = ''; }
-      front = null; incoming = null; third = null; mode = null; startedOnIn = false;
+      front = null; incoming = null; third = null; cardNextL = cardNextR = cardThirdL = cardThirdR = null; mode = null; startedOnIn = false;
     }
   };
   stage.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
@@ -6862,14 +6881,24 @@ function setTab(t, userAction, swipeDir) {
   if (t === 'plan') requestAnimationFrame(() => { positionDeckPill(false); syncDeckHeight(); wireCardScrollFades(); });
   if (t === 'lessons' && S.ready) loadNotes();
 }
-/* Шёлково-плавные свайпы влево/вправо между основными разделами журнала (План ↔ Дела ↔ Спорт ↔ Еда ↔ Деньги) */
+/* Шёлково-плавные 120 Гц свайпы влево/вправо между основными разделами журнала (rAF-синхронизация) */
 (function wireTabSwipes() {
-  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, activeSec = null, curIdx = -1;
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, activeSec = null, curIdx = -1, tabRaf = 0, pendDx = 0;
   const skipTarget = el => {
     if (!el || !el.closest) return false;
     if (el.closest('#deck-stage, .deck-tabs, #wk-strip, .wk-strip-shell, .rc-photos, table, pre, select, [data-sort-handle], #sheet, #focus')) return true;
     const fld = el.closest('input, textarea');
     return !!(fld && document.activeElement === fld);
+  };
+  const paintTab = () => {
+    tabRaf = 0;
+    if (!activeSec || mode !== 'h' || curIdx < 0) return;
+    const d = pendDx;
+    const atEdge = (curIdx === 0 && d > 0) || (curIdx === NAV_ORDER.length - 1 && d < 0);
+    const damped = Math.sign(d) * Math.pow(Math.abs(d), 0.86) * (atEdge ? 0.16 : 0.52);
+    const shift = Math.max(-96, Math.min(96, damped));
+    activeSec.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
+    if (!atEdge) activeSec.style.opacity = (Math.max(0.72, 1 - Math.abs(shift) / 300)).toFixed(3);
   };
   const onStart = e => {
     if (e.touches.length !== 1 || DRAG.lift) return;
@@ -6878,9 +6907,10 @@ function setTab(t, userAction, swipeDir) {
     if (idx < 0) return;
     const fromBar = !!(e.target && e.target.closest && e.target.closest('#tabs'));
     if (!fromBar && skipTarget(e.target)) return;
+    if (tabRaf) { cancelAnimationFrame(tabRaf); tabRaf = 0; }
     curIdx = idx;
     activeSec = $('#tab-' + S.tab);
-    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); dx = 0; mode = null;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); dx = 0; pendDx = 0; mode = null;
   };
   const onMove = e => {
     if (curIdx < 0 || e.touches.length !== 1 || DRAG.lift || mode === 'v') return;
@@ -6895,24 +6925,18 @@ function setTab(t, userAction, swipeDir) {
         }
       } else { mode = 'v'; return; }
     }
-    dx = ddx;
-    const atEdge = (curIdx === 0 && dx > 0) || (curIdx === NAV_ORDER.length - 1 && dx < 0);
-    const damped = Math.sign(dx) * Math.pow(Math.abs(dx), 0.86) * (atEdge ? 0.16 : 0.52);
-    const shift = Math.max(-96, Math.min(96, damped));
-    if (activeSec) {
-      activeSec.style.transform = `translate3d(${shift.toFixed(1)}px,0,0)`;
-      if (!atEdge) activeSec.style.opacity = String(Math.max(0.72, 1 - Math.abs(shift) / 300));
-    }
+    dx = pendDx = ddx;
+    if (!tabRaf) tabRaf = requestAnimationFrame(paintTab);
     if (e.cancelable) e.preventDefault();
   };
   const onEnd = () => {
+    if (tabRaf) { cancelAnimationFrame(tabRaf); tabRaf = 0; }
     if (mode === 'h' && curIdx >= 0) {
       const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
       const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
       const canSwitch = nextIdx >= 0 && nextIdx < NAV_ORDER.length && (Math.abs(dx) > 52 || (Math.abs(dx) > 26 && vx > 0.32));
       if (canSwitch) {
         S.tabSwipedAt = Date.now();
-        // Переключаем сразу без рывка старой вкладки назад к 0
         setTab(NAV_ORDER[nextIdx], true, dx < 0 ? 'l' : 'r');
       } else if (activeSec) {
         activeSec.classList.remove('tab-swiping');
