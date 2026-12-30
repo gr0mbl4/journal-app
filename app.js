@@ -9482,5 +9482,15 @@ setInterval(() => {
     render();
   }
 }, 60000);
+// Жёсткая фиксация масштаба на iOS Safari/PWA (блокируем pinch-zoom и случайный горизонтальный сдвиг)
+['gesturestart', 'gesturechange', 'gestureend'].forEach(ev =>
+  document.addEventListener(ev, e => e.preventDefault(), { passive: false })
+);
+document.addEventListener('touchmove', e => {
+  if (e.touches && e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+window.addEventListener('scroll', () => {
+  if (window.scrollX) window.scrollTo(0, window.scrollY);
+}, { passive: true });
 boot();
 })();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://api.github.com https://world.openfoodfacts.org; manifest-src 'self'; worker-src 'self'; child-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Бортовой журнал</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2430,6 +2430,23 @@ body[data-tab="deals"]{--accent:#2563EB}
   .dc-card,.stage-anim-r,.stage-anim-l,.sheet-panel,.sheet-backdrop,.toast,.td-c.pop,.num-pop,.shake,.live-dot,.tab.tab-enter,.tab.tab-enter-l,.tab.tab-enter-r,.cal-expand,details.blk[open]>:not(summary),.dl-sec[open]>.dl-sec-body{animation:none!important}
   .btn,.icon-btn,.ms,.chip-btn,.mi,.wk-c,.wk-cal-btn,.deck-stage,.dc-card,.dc-slide,.sp-sw-track,.wp-bar i,.dc-bar i,.dp-bar i,.dl-bar i,.dl-sec-bar i,.td-bar i,.td-i,.dt-pill,.tabs,.tabs-pill,.tab,.wrap,.dl-card,.sheet-backdrop,.toast{transition:none!important}
 }
+/* ===== Жёсткая фиксация масштаба и защита от съезжания страницы вбок (iOS PWA) ===== */
+html,body{
+  width:100%;max-width:100%;
+  overflow-x:clip;
+  overscroll-behavior-x:none;
+  touch-action:pan-y;
+  -webkit-text-size-adjust:100%;
+}
+.wrap,#app,.tab{max-width:100%;overflow-x:clip}
+.wk-strip-scroll,.rc-photos,.acc-chips,.ex-cats,.cx-row,.fq-meals,.cl-strip,.pg-row{
+  touch-action:pan-x;
+  overscroll-behavior-x:contain;
+}
+input,select,textarea,
+.card-h input,.card-h select,.slot select,.cxp-c input,.dc-sport.is-expanded .stp input,.dl-add-row input{
+  font-size:16px;
+}
 </style>
 </head>
 <body>
@@ -2614,6 +2631,6 @@ body[data-tab="deals"]{--accent:#2563EB}
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261230g"></script>
+<script src="app.js?v=20261230h"></script>
 </body>
 </html>
