@@ -737,6 +737,7 @@ function applyData(d) {
   if (d.shop && !S.shopBusy) { S.shop = d.shop; LS.set('bj-shop', S.shop); }
   if (d.books) S.books = d.books;
   if (d.pages) S.pages = Array.isArray(d.pages.pages) ? d.pages.pages : [];
+  if (d.deals) S.deals = d.deals && Array.isArray(d.deals.deals) ? d.deals : { deals: [] };
   if (d.quiz) S.quiz = d.quiz && Array.isArray(d.quiz.quizzes) ? d.quiz : { quizzes: [] };
   if (d.exercises) S.ex = d.exercises && Array.isArray(d.exercises.items) ? d.exercises : { cats: [], items: [], complexes: [] };
   if (d.ideas) S.ideas = Array.isArray(d.ideas.ideas) ? d.ideas.ideas : [];
@@ -754,7 +755,7 @@ function applyData(d) {
   if (Array.isArray(d.inbox)) S.inbox = d.inbox;
 }
 function cacheNow() {
-  const snap = { config: S.config, lessons: { lessons: S.lessons }, plan: { studyDays: S.studyDays, sportMoves: S.sportMoves, sportExtra: S.sportExtra, duties: S.duties, absences: S.absences, studyLog: S.studyLog, dayOrder: S.dayOrder }, body: S.body, quarters: S.quarters, english: S.english, benefits: S.benefits, shop: S.shop, books: S.books, exercises: S.ex, quiz: S.quiz, pages: { pages: S.pages || [] }, learned: { map: S.learned }, events: { events: S.events }, recipes: { recipes: S.recipes }, meals: S.meals, requests: { requests: S.requests }, ideas: { ideas: S.ideas }, reviews: { reviews: S.reviews }, portfolio: S.portfolio, sleep: S.sleep, curriculum: S.curriculum, money: S.money, workouts: S.workouts, inbox: S.inbox, ts: S.lastLoad };
+  const snap = { config: S.config, lessons: { lessons: S.lessons }, plan: { studyDays: S.studyDays, sportMoves: S.sportMoves, sportExtra: S.sportExtra, duties: S.duties, absences: S.absences, studyLog: S.studyLog, dayOrder: S.dayOrder }, body: S.body, quarters: S.quarters, english: S.english, benefits: S.benefits, shop: S.shop, books: S.books, exercises: S.ex, quiz: S.quiz, pages: { pages: S.pages || [] }, deals: S.deals || { deals: [] }, learned: { map: S.learned }, events: { events: S.events }, recipes: { recipes: S.recipes }, meals: S.meals, requests: { requests: S.requests }, ideas: { ideas: S.ideas }, reviews: { reviews: S.reviews }, portfolio: S.portfolio, sleep: S.sleep, curriculum: S.curriculum, money: S.money, workouts: S.workouts, inbox: S.inbox, ts: S.lastLoad };
   if (LS.set('bj-cache', snap)) return;
   LS.del('bj-docs');
   if (LS.set('bj-cache', snap)) return;
@@ -777,13 +778,13 @@ async function loadAll(quiet) {
     if (queueCount()) await flushQueue();
     GH.changed = 0;
     GH.info().then(j => { if (j && j.private === false) { toast('Внимание: репозиторий с данными стал открытым! Сделай его приватным.'); setSync('Репозиторий с данными открытый — сделай приватным', true); } }).catch(() => {});
-    const [config, lessons, plan, learned, events, inbox, recipes, meals, requests, ideas, sleep, curriculum, reviews, portfolio, body, qgoals, english, benefits, shop, booksDoc, exDoc, quizDoc, pagesDoc] = await Promise.all([
+    const [config, lessons, plan, learned, events, inbox, recipes, meals, requests, ideas, sleep, curriculum, reviews, portfolio, body, qgoals, english, benefits, shop, booksDoc, exDoc, quizDoc, pagesDoc, dealsDoc] = await Promise.all([
       readDoc('config.json'), readDoc('lessons.json'), readDoc('plan.json'), readDoc('learned.json'), readDoc('events.json'), Promise.all([GH.list('inbox/photos'), GH.list('inbox/receipts')]).then(([a, b]) => a.concat(b)),
-      readDoc('recipes.json'), readDoc('meals.json'), readDoc('requests.json'), readDoc('ideas.json'), readDoc('sleep.json'), readDoc('curriculum.json'), readDoc('reviews.json'), readDoc('portfolio.json'), readDoc('body.json'), readDoc('goals.json'), readDoc('english.json'), readDoc('benefits.json'), readDoc('shop.json'), readDoc('books.json'), readDoc('exercises.json'), readDoc('quiz.json'), readDoc('pages.json')
+      readDoc('recipes.json'), readDoc('meals.json'), readDoc('requests.json'), readDoc('ideas.json'), readDoc('sleep.json'), readDoc('curriculum.json'), readDoc('reviews.json'), readDoc('portfolio.json'), readDoc('body.json'), readDoc('goals.json'), readDoc('english.json'), readDoc('benefits.json'), readDoc('shop.json'), readDoc('books.json'), readDoc('exercises.json'), readDoc('quiz.json'), readDoc('pages.json'), readDoc('deals.json')
     ]);
     const inboxNames = inbox.filter(f => f.type === 'file' && !/^\./.test(f.name)).map(f => f.name);
     const quietSame = S.ready && !GH.changed && !queueCount() && inboxNames.join('|') === (S.inbox || []).join('|');
-    if (!quietSame) applyData({ config, lessons: lessons || { lessons: [] }, plan: plan || {}, learned: learned || {}, events: events || { events: [] }, recipes: recipes || { recipes: [] }, meals: meals || { days: {} }, requests: requests || { requests: [] }, ideas: ideas || { ideas: [] }, sleep: sleep || { days: {} }, curriculum: curriculum || { blocks: [] }, reviews: reviews || { reviews: [] }, portfolio: portfolio || { projects: [], artifacts: [] }, body: body || { weight: {} }, quarters: (qgoals && qgoals.quarters) || {}, english: english || { cards: {}, sessions: [] }, benefits: benefits || { items: {} }, shop: shop || { items: [] }, books: booksDoc || { books: [], progress: {}, listen: {} }, exercises: exDoc || { cats: [], items: [], complexes: [] }, quiz: quizDoc || { quizzes: [] }, inbox: inbox.filter(f => f.type === 'file' && !/^\./.test(f.name)).map(f => f.name) , pages: pagesDoc || { pages: [] } });
+    if (!quietSame) applyData({ config, lessons: lessons || { lessons: [] }, plan: plan || {}, learned: learned || {}, events: events || { events: [] }, recipes: recipes || { recipes: [] }, meals: meals || { days: {} }, requests: requests || { requests: [] }, ideas: ideas || { ideas: [] }, sleep: sleep || { days: {} }, curriculum: curriculum || { blocks: [] }, reviews: reviews || { reviews: [] }, portfolio: portfolio || { projects: [], artifacts: [] }, body: body || { weight: {} }, quarters: (qgoals && qgoals.quarters) || {}, english: english || { cards: {}, sessions: [] }, benefits: benefits || { items: {} }, shop: shop || { items: [] }, books: booksDoc || { books: [], progress: {}, listen: {} }, exercises: exDoc || { cats: [], items: [], complexes: [] }, quiz: quizDoc || { quizzes: [] }, inbox: inbox.filter(f => f.type === 'file' && !/^\./.test(f.name)).map(f => f.name), pages: pagesDoc || { pages: [] }, deals: dealsDoc || { deals: [] } });
     ensurePeriod();
     const mks = Array.from(new Set(periodMonths(S.period).concat([monthKey(today())])));
     const wks = [monthKey(today()), monthShift(monthKey(today()), -1)];
@@ -1697,7 +1698,7 @@ function bannerHtml() {
   return '<div class="callout">Журнал ещё не настроен: в репозитории нет расписания (config.json). Попроси Claude заполнить его.</div>';
 }
 // Рисуем только открытую вкладку, остальные — при переходе на них.
-const RENDER = { plan: () => renderPlan(), cal: () => renderCal(), lessons: () => renderLessons(), sport: () => renderSportTab(), food: () => renderFood(), money: () => renderMoney() };
+const RENDER = { plan: () => renderPlan(), cal: () => renderCal(), deals: () => renderDeals(), lessons: () => renderLessons(), sport: () => renderSportTab(), food: () => renderFood(), money: () => renderMoney() };
 function renderTab(t) { S.dirty.delete(t); (RENDER[t] || RENDER.plan)(); }
 function render() {
   const t = today();
@@ -3183,8 +3184,8 @@ function taskItemHtml(x, keyPrefix) {
     : x.skipped ? '<span class="td-c x">–</span>'
     : x.chk ? `<button type="button" class="td-c" ${x.chk} aria-label="Отметить: ${esc(x.title)}"></button>`
     : `<button type="button" class="td-c" ${x.open} aria-label="${esc(x.title)}"></button>`;
-  return `<div class="td-i k-${x.k}${x.done ? ' done' : ''}${x.skipped ? ' skipped' : ''}${open ? ' open' : ''}" data-sort-item data-ok="${esc(x.ok)}"${x.ev ? ` data-ev-id="${esc(x.ev.id)}"` : ''}><button type="button" class="td-m" data-action="td-x" data-k="${esc(id)}" aria-expanded="${open}"><span class="td-t">${esc(x.title)}</span>${x.sub ? `<span class="td-s">${esc(x.sub)}</span>` : ''}</button>${chk}
-    <div class="td-more"${open ? '' : ' hidden'}>${x.more || ''}<button type="button" class="btn sm${x.k === 'sport' ? ' sport' : x.k === 'study' ? ' study' : ''}" ${x.open}>${esc(x.openLabel || 'Открыть')}</button></div></div>`;
+  const mainAct = x.ev ? `data-action="td-info" data-id="${esc(x.ev.id)}" data-date="${esc(x.evDate || '')}"` : x.open;
+  return `<div class="td-i k-${x.k}${x.done ? ' done' : ''}${x.skipped ? ' skipped' : ''}" data-sort-item data-ok="${esc(x.ok)}"${x.ev ? ` data-ev-id="${esc(x.ev.id)}"` : ''} data-ev-date="${esc(x.evDate || '')}"><button type="button" class="td-m" ${mainAct} data-k="${esc(id)}"><span class="td-t">${esc(x.title)}</span>${x.sub ? `<span class="td-s">${esc(x.sub)}</span>` : ''}</button>${chk}</div>`;
 }
 function placeCardHtml(place, d, items, posIdx, isDeck, keyPrefix) {
   const isWork = place === 'work';
@@ -3293,68 +3294,17 @@ function dayStageHtml(d, study, sport) {
   const stage = `<div class="deck-stage" id="deck-stage" data-deck-date="${d}">${cardsHtml}</div>`;
   return head + tabs + stage + payStripHtml(d);
 }
-/* Мягкие Web Audio микро-звуки переключения вкладок и жестов (@web_balash) */
-let UI_AC = null;
-const TAB_NOTES = { plan: 523.25, lessons: 587.33, sport: 659.25, food: 783.99, money: 880.0, work: 466.16, home: 554.37, sp: 622.25 };
-function uiSound(kind, key) {
-  try {
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    if (!UI_AC) UI_AC = new AC();
-    if (UI_AC.state === 'suspended') UI_AC.resume().catch(() => {});
-    const now = UI_AC.currentTime;
-    const osc = UI_AC.createOscillator(), gain = UI_AC.createGain();
-    let f0 = TAB_NOTES[key] || 523.25, f1 = f0 * 1.04, dur = 0.048, vol = 0.032, wave = 'sine';
-    if (kind === 'deck') { f0 = key === 'work' ? 466 : key === 'home' ? 554 : 622; f1 = f0 * 1.08; dur = 0.042; vol = 0.028; wave = 'triangle'; }
-    else if (kind === 'pluck') { f0 = 330; f1 = 520; dur = 0.055; vol = 0.03; wave = 'sine'; }
-    else if (kind === 'drop') { f0 = 580; f1 = 740; dur = 0.05; vol = 0.032; wave = 'sine'; }
-    osc.type = wave;
-    osc.frequency.setValueAtTime(f0, now);
-    osc.frequency.exponentialRampToValueAtTime(f1, now + dur);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    osc.connect(gain); gain.connect(UI_AC.destination);
-    osc.start(now); osc.stop(now + dur + 0.01);
-  } catch (_) {}
-}
 function positionDeckPill(animate) {
   const bar = document.getElementById('deck-tabs'), pill = document.getElementById('dt-pill');
   if (!bar || !pill) return;
   const active = bar.querySelector('.dt-tab.on'); if (!active) return;
   const tint = active.classList.contains('dt-work') ? 'var(--work-tint)' : active.classList.contains('dt-home') ? 'var(--home-tint)' : 'var(--sport)';
   pill.style.setProperty('--pt', tint);
-  const targetL = active.offsetLeft, targetW = active.offsetWidth;
-  if (!animate || !pill.offsetWidth) {
-    pill.classList.remove('stretching');
-    pill.style.left = targetL + 'px';
-    pill.style.width = targetW + 'px';
-    return;
-  }
-  const curL = parseFloat(pill.style.left) || targetL, curW = parseFloat(pill.style.width) || targetW;
-  const minL = Math.min(curL, targetL), maxR = Math.max(curL + curW, targetL + targetW);
-  const spanW = Math.min(bar.clientWidth - 8, Math.max(targetW, (maxR - minL) * 0.78));
-  const stretchL = targetL >= curL ? curL + (targetL - curL) * 0.22 : Math.max(4, targetL);
-  clearTimeout(S.dtPillT);
-  pill.classList.add('stretching');
-  pill.style.left = stretchL + 'px';
-  pill.style.width = spanW + 'px';
-  S.dtPillT = setTimeout(() => {
-    pill.classList.remove('stretching');
-    const nowActive = bar.querySelector('.dt-tab.on');
-    if (nowActive) {
-      pill.style.left = nowActive.offsetLeft + 'px';
-      pill.style.width = nowActive.offsetWidth + 'px';
-    }
-  }, 115);
-  clearTimeout(S.dtPillSyncT);
-  S.dtPillSyncT = setTimeout(() => {
-    const nowActive = bar.querySelector('.dt-tab.on');
-    if (nowActive && pill.isConnected) {
-      pill.style.left = nowActive.offsetLeft + 'px';
-      pill.style.width = nowActive.offsetWidth + 'px';
-    }
-  }, 340);
+  const dx = active.offsetLeft - 4, w = active.offsetWidth;
+  if (!animate) pill.style.transition = 'none';
+  pill.style.transform = `translate3d(${dx}px,0,0)`;
+  pill.style.width = w + 'px';
+  if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
 }
 function updateScrollFade(sc) {
   const wrap = sc && sc.parentElement;
@@ -3369,10 +3319,38 @@ function wireCardScrollFades() {
     if (!sc.dataset.fadeWired) {
       sc.dataset.fadeWired = '1';
       sc.addEventListener('scroll', () => updateScrollFade(sc), { passive: true });
+      // Надёжная передача скролла всей странице, когда список внутри карточки докручен до края (iOS Safari + Desktop)
+      let ty0 = 0, ly = 0, atTop0 = false, atBot0 = false, handoff = false, vy = 0;
+      sc.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) return;
+        ty0 = ly = e.touches[0].clientY; vy = 0; handoff = false;
+        const maxS = sc.scrollHeight - sc.clientHeight;
+        atTop0 = maxS <= 2 || sc.scrollTop <= 1;
+        atBot0 = maxS <= 2 || sc.scrollTop >= maxS - 1;
+      }, { passive: true });
+      sc.addEventListener('touchmove', e => {
+        if (e.touches.length !== 1 || DRAG.lift) return;
+        const y = e.touches[0].clientY, dy = y - ly, totalDy = y - ty0;
+        if (!handoff && Math.abs(totalDy) > 6) {
+          if ((atBot0 && totalDy < 0) || (atTop0 && totalDy > 0)) handoff = true;
+        }
+        if (handoff) {
+          if (e.cancelable) e.preventDefault();
+          window.scrollBy(0, -dy);
+          vy = -dy;
+        }
+        ly = y;
+      }, { passive: false });
+      sc.addEventListener('touchend', () => {
+        if (handoff && Math.abs(vy) > 4) {
+          try { window.scrollBy({ top: vy * 7, behavior: 'smooth' }); } catch (_) { window.scrollBy(0, vy * 5); }
+        }
+        handoff = false;
+      }, { passive: true });
     }
   });
 }
-function applyDeckPositions(stage, orderIds, activeId, withSound) {
+function applyDeckPositions(stage, orderIds, activeId) {
   const cards = Array.from(stage.querySelectorAll('.deck-card'));
   const N = orderIds.length;
   const curIdx = Math.max(0, orderIds.indexOf(activeId));
@@ -3392,7 +3370,6 @@ function applyDeckPositions(stage, orderIds, activeId, withSound) {
   });
   positionDeckPill(true);
   wireCardScrollFades();
-  if (withSound) uiSound('deck', S.deckCard.startsWith('sport') ? 'sp' : S.deckCard);
 }
 function deckOrderOf(stage) {
   return Array.from(document.querySelectorAll('#deck-tabs .dt-tab')).map(b => b.dataset.card);
@@ -3404,24 +3381,22 @@ function deckGoTo(cardId, swipeDir) {
   if (cardId === S.deckCard) return;
   const curEl = stage.querySelector('.deck-card[data-pos="0"]');
   const nextEl = stage.querySelector(`.deck-card[data-card-id="${CSS.escape(cardId)}"]`);
-  if (!curEl || !nextEl) { applyDeckPositions(stage, order, cardId, true); return; }
+  if (!curEl || !nextEl) { applyDeckPositions(stage, order, cardId); return; }
   const dir = swipeDir || (order.indexOf(cardId) > order.indexOf(S.deckCard) ? -1 : 1);
-  // сразу обновляем мини-вкладку и тянущуюся капсулу (мгновенный отклик < 50мс)
   document.querySelectorAll('#deck-tabs .dt-tab').forEach(b => {
     const on = b.dataset.card === cardId;
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', String(on));
   });
   positionDeckPill(true);
-  uiSound('deck', cardId.startsWith('sport') ? 'sp' : cardId);
   nextEl.classList.add('is-incoming');
   curEl.classList.add('fly-out');
-  curEl.style.transform = `translate3d(${dir * 108}%,12px,0) rotate(${dir * 8}deg)`;
+  curEl.style.transform = `translate3d(${dir * 106}%,10px,0) rotate(${dir * 6}deg)`;
   curEl.style.opacity = '0';
   nextEl.style.transform = 'translate3d(0,0,0) scale(1)';
   nextEl.style.opacity = '1';
   clearTimeout(S.deckT);
-  S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId, false), 195);
+  S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId), 210);
 }
 function wirePlanDeck() {
   const stage = document.getElementById('deck-stage');
@@ -3463,13 +3438,13 @@ function wirePlanDeck() {
     }
     incoming = nextEl;
     const prog = Math.min(1, Math.abs(dx) / 165);
-    const arcY = Math.min(20, Math.abs(dx) * 0.055);
-    const rot = Math.max(-11, Math.min(11, dx * 0.036));
+    const arcY = Math.min(16, Math.abs(dx) * 0.045);
+    const rot = Math.max(-9, Math.min(9, dx * 0.03));
     front.style.transform = `translate3d(${dx}px,${arcY.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
     front.style.opacity = String(Math.max(0.45, 1 - prog * 0.45));
     if (incoming) {
       incoming.classList.add('is-incoming', 'swiping');
-      const sc = 0.955 + 0.045 * prog, ty = 11 * (1 - prog), op = 0.94 + 0.06 * prog;
+      const sc = 0.955 + 0.045 * prog, ty = 14 * (1 - prog), op = 0.96 + 0.04 * prog;
       incoming.style.transform = `translate3d(0,${ty.toFixed(1)}px,0) scale(${sc.toFixed(3)})`;
       incoming.style.opacity = op.toFixed(3);
     }
@@ -3489,7 +3464,7 @@ function wirePlanDeck() {
       const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
       const nextId = order[nextIdx];
       front.classList.remove('swiping'); front.classList.add('fly-out');
-      front.style.transform = `translate3d(${dir * 114}%,14px,0) rotate(${dir * 9}deg)`;
+      front.style.transform = `translate3d(${dir * 112}%,12px,0) rotate(${dir * 7}deg)`;
       front.style.opacity = '0';
       if (incoming) {
         incoming.classList.remove('swiping');
@@ -3500,9 +3475,8 @@ function wirePlanDeck() {
       const stRef = stage, ordRef = order.slice();
       front = null; incoming = null; mode = null;
       clearTimeout(S.deckT);
-      S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId, true), 190);
+      S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId), 200);
     } else {
-      // резиновый пружинный возврат
       front.classList.remove('swiping');
       front.style.transform = ''; front.style.opacity = '';
       if (incoming) { incoming.classList.remove('swiping', 'is-incoming'); incoming.style.transform = ''; incoming.style.opacity = ''; }
@@ -3516,6 +3490,14 @@ function wirePlanDeck() {
   stage.addEventListener('mousedown', e => { if (e.button === 0 && !e.sourceCapabilities?.firesTouchEvents) start(e.clientX, e.clientY, e.target); });
   window.addEventListener('mousemove', e => { if (front) move(e.clientX, e.clientY, e); });
   window.addEventListener('mouseup', () => { if (front) end(); });
+  // Нажатие на любую область карточки «Тренировка» сразу открывает тренировку!
+  stage.addEventListener('click', e => {
+    if (S.deckSwipedAt && Date.now() - S.deckSwipedAt < 320) return;
+    if (DRAG.until && Date.now() < DRAG.until) return;
+    if (e.target.closest('button, a, input, textarea, select')) return;
+    const spCard = e.target.closest('.dc-card.dc-sport[data-pos="0"][data-sport-card]');
+    if (spCard && spCard.dataset.sportCard) openSport(spCard.dataset.sportCard);
+  });
 }
 function refreshPlanStage() {
   const stage = document.getElementById('plan-stage');
@@ -3603,7 +3585,7 @@ function todayItems(d, study, sport) {
     open: `data-action="study" data-date="${e.date}" data-key="${esc(e.L.key)}" data-part="${e.part}"`, openLabel: 'Открыть урок', more: e.L.doc ? lessonMore(e.L.doc) : '' }));
   sport.filter(i => i.eff === d).forEach(i => out.push({ k: 'sport', ok: 'sp-' + i.id, key: 'sp-' + i.id, title: sportShort(i), sub: i.state === 'other' ? (i.note || 'сделал другое') : i.sub, done: i.state === 'done' || i.state === 'other', skipped: i.state === 'skipped',
     open: `data-action="sport" data-id="${esc(i.id)}"`, openLabel: 'Открыть тренировку', chk: i.state ? '' : `data-action="sp-done" data-id="${esc(i.id)}"`, more: sportMore(i) }));
-  eventsOn(d).forEach(o => { const upd = isUpdEv(o.ev), od = o.date; out.push({ k: upd ? 'ev k-upd' : isBossEv(o.ev) ? 'ev k-boss' : 'ev', ev: o.ev, ok: 'ev-' + o.ev.id, key: 'ev-' + o.ev.id, title: evTitle(o.ev), sub: [o.carried ? '↪ перенесено с ' + short(od) : '', o.carried ? '' : o.ev.time || '', repeatLabel(o.ev.repeat) ? '↻ ' + repeatLabel(o.ev.repeat) : ''].filter(Boolean).join(' · '), done: o.done,
+  eventsOn(d).forEach(o => { const upd = isUpdEv(o.ev), od = o.date; out.push({ k: upd ? 'ev k-upd' : isBossEv(o.ev) ? 'ev k-boss' : 'ev', ev: o.ev, evDate: od, ok: 'ev-' + o.ev.id, key: 'ev-' + o.ev.id, title: evTitle(o.ev), sub: [o.carried ? '↪ перенесено с ' + short(od) : '', o.carried ? '' : o.ev.time || '', repeatLabel(o.ev.repeat) ? '↻ ' + repeatLabel(o.ev.repeat) : ''].filter(Boolean).join(' · '), done: o.done,
     open: upd ? 'data-action="upd-open"' : `data-action="event" data-id="${esc(o.ev.id)}" data-date="${od}"`, openLabel: upd ? 'Открыть УПД' : 'Изменить', chk: `data-action="td-ev" data-id="${esc(o.ev.id)}" data-date="${od}"` }); });
   out.forEach((x, n) => { x.n = n; });
   // свой порядок дня (перетащил удержанием): идёт как день, сделанное остаётся на месте; новое — в конец
@@ -3762,7 +3744,6 @@ function dragLift() {
     if (s.tabsBar) s.tabsBar.classList.add('is-dragging');
     document.body.classList.add('is-cross-drag');
     DRAG.lift = true;
-    uiSound('pluck');
     try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
     dragIosMove(s.cx, s.cy);
     return;
@@ -3898,7 +3879,6 @@ function dragEnd() {
     let destRect = null;
     if (tabDest && tabDest !== origPlace && hoverTab) destRect = hoverTab.getBoundingClientRect();
     else if (s.ph && s.ph.isConnected) destRect = s.ph.getBoundingClientRect();
-    if (placeChanged) uiSound('drop');
 
     // Убираем подсветки
     if (s.tabsBar) {
@@ -4633,9 +4613,9 @@ function openSheet(html, keepScroll, mode) {
   const wasHidden = sh.hidden, key = sheetKey(html), restoring = NAV.noPush;
   const isDrawer = mode === 'drawer';
   clearTimeout(S.sheetCloseT);
-  panel.classList.remove('closing', 'flip-anim');
+  panel.classList.remove('closing');
   NAV.noPush = false;
-  if (wasHidden) { NAV.stack = []; histPush('sheet'); S.sheetOrigin = S.lastOriginRect || null; S.lastOriginRect = null; }
+  if (wasHidden) { NAV.stack = []; histPush('sheet'); }
   else if (key !== NAV.key) {
     const at = NAV.stack.findIndex(e => e.key === key);
     if (at >= 0) NAV.stack.length = at;
@@ -4650,32 +4630,8 @@ function openSheet(html, keepScroll, mode) {
   panel.scrollTop = restoring && NAV.top != null ? NAV.top : keepScroll && !wasHidden ? top : 0;
   NAV.top = null;
   if (wasHidden && panel.style) {
-    panel.style.transform = ''; panel.style.transformOrigin = ''; panel.style.opacity = '';
+    panel.style.transform = ''; panel.style.opacity = ''; panel.style.transition = '';
     panel.classList.remove('drag', 'snap');
-    // Непрерывный FLIP-переход из координат нажатой карточки/кнопки (@web_balash)
-    const orig = !isDrawer ? S.sheetOrigin : null;
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (orig && !reduced && orig.width > 12 && orig.height > 12) {
-      const pr = panel.getBoundingClientRect();
-      if (pr.width > 0 && pr.height > 0) {
-        const dx = (orig.left + orig.width / 2) - (pr.left + pr.width / 2);
-        const dy = (orig.top + orig.height / 2) - (pr.top + pr.height / 2);
-        const sx = Math.max(0.42, Math.min(0.94, orig.width / pr.width));
-        const sy = Math.max(0.32, Math.min(0.92, orig.height / pr.height));
-        panel.classList.add('flip-anim');
-        panel.style.transition = 'none';
-        panel.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0) scale(${sx.toFixed(3)},${sy.toFixed(3)})`;
-        panel.style.opacity = '0.5';
-        void panel.offsetWidth;
-        panel.style.transition = 'transform .28s cubic-bezier(.22,1,.36,1), opacity .22s cubic-bezier(.22,1,.36,1)';
-        panel.style.transform = 'translate3d(0,0,0) scale(1)';
-        panel.style.opacity = '1';
-        setTimeout(() => {
-          panel.style.transition = ''; panel.style.transform = ''; panel.style.opacity = '';
-          panel.classList.remove('flip-anim');
-        }, 300);
-      }
-    }
   }
   if (wasHidden) setTimeout(() => { if (panel.contains(document.activeElement) && document.activeElement !== panel) return; try { panel.focus({ preventScroll: true }); } catch (_) { panel.focus(); } }, 20);
   NAV.key = key; NAV.cur = S.cur;
@@ -4719,7 +4675,6 @@ function closeSheet() {
   const sh = $('#sheet'), p = document.querySelector('.sheet-panel');
   const wasSport = S.cur && S.cur.type === 'sport';
   if (wasSport) { try { saveDraftNow(false); } catch (_) {} }
-  // закрыли не кнопкой «Назад» телефона — убрать и свою запись из истории, иначе «Назад» сработает вхолостую
   if (!HIST.closing && !sh.hidden && history.state && history.state.bj === 'sheet') { HIST.mute++; try { history.back(); } catch (_) { HIST.mute--; } }
   sheetLeave();
   NAV.stack = []; NAV.key = ''; NAV.cur = null; NAV.noPush = false; NAV.top = null; navUi();
@@ -4727,27 +4682,15 @@ function closeSheet() {
   document.body.classList.remove('locked', 'sheet-depth');
   const finish = () => {
     sh.hidden = true; sh.classList.remove('is-drawer');
-    if (p && p.style) { p.style.transform = ''; p.style.opacity = ''; p.style.transition = ''; p.classList.remove('drag', 'snap', 'chat-mode', 'drawer-mode', 'closing', 'flip-anim'); }
-    S.sheetOrigin = null;
+    if (p && p.style) { p.style.transform = ''; p.style.opacity = ''; p.style.transition = ''; p.classList.remove('drag', 'snap', 'chat-mode', 'drawer-mode', 'closing'); }
     vvFit();
     if (wasSport && S.tab === 'plan' && S.dirty.has('plan')) { S.dirty.delete('plan'); refreshPlanStage(); }
   };
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!sh.hidden && p && !reduced && !p.classList.contains('snap')) {
     p.classList.add('closing');
-    if (!p.classList.contains('drawer-mode')) {
-      const orig = S.sheetOrigin, pr = p.getBoundingClientRect();
-      if (orig && pr.width > 0 && pr.height > 0) {
-        const dx = (orig.left + orig.width / 2) - (pr.left + pr.width / 2);
-        const dy = (orig.top + orig.height / 2) - (pr.top + pr.height / 2);
-        p.style.transform = `translate3d(${(dx * 0.45).toFixed(1)}px,${(dy * 0.45).toFixed(1)}px,0) scale(0.86)`;
-      } else {
-        p.style.transform = 'translateY(28px) scale(0.97)';
-      }
-      p.style.opacity = '0';
-    }
     clearTimeout(S.sheetCloseT);
-    S.sheetCloseT = setTimeout(finish, 175);
+    S.sheetCloseT = setTimeout(finish, 195);
   } else {
     finish();
   }
@@ -6542,35 +6485,17 @@ function openExPicker(instId, bi) {
 }
 
 /* ---------- events wiring ---------- */
-const TABS = ['plan', 'cal', 'lessons', 'sport', 'food', 'money'];
-const NAV_ORDER = ['plan', 'lessons', 'sport', 'food', 'money'];
+const TABS = ['plan', 'cal', 'deals', 'lessons', 'sport', 'food', 'money'];
+const NAV_ORDER = ['plan', 'deals', 'sport', 'food', 'money'];
 function moveNavPill(nav, animate) {
   const pill = document.getElementById('tabs-pill'); if (!pill) return;
   const idx = NAV_ORDER.indexOf(nav);
   if (idx < 0) { pill.style.opacity = '0'; return; }
   pill.style.opacity = '1';
-  const prevIdx = S.navIdx != null ? S.navIdx : idx;
   S.navIdx = idx;
-  const targetL = idx * 20;
-  if (!animate || prevIdx === idx) {
-    pill.classList.remove('stretching');
-    pill.style.left = targetL + '%';
-    pill.style.width = '20%';
-    return;
-  }
-  // Stretchy highlight (@arshan.adili): капсула растягивается к целевой вкладке, затем пружинно схлопывается
-  const goingRight = idx > prevIdx;
-  const span = Math.min(48, 20 + Math.abs(idx - prevIdx) * 14);
-  const midL = goingRight ? (prevIdx * 20 + (targetL - prevIdx * 20) * 0.28) : Math.max(0, targetL);
-  clearTimeout(S.navPillT);
-  pill.classList.add('stretching');
-  pill.style.left = midL.toFixed(1) + '%';
-  pill.style.width = span.toFixed(1) + '%';
-  S.navPillT = setTimeout(() => {
-    pill.classList.remove('stretching');
-    pill.style.left = targetL + '%';
-    pill.style.width = '20%';
-  }, 115);
+  if (!animate) pill.style.transition = 'none';
+  pill.style.transform = `translate3d(${idx * 100}%,0,0)`;
+  if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
 }
 (function wireBendingTabs() {
   const bar = document.getElementById('tabs'); if (!bar) return;
@@ -6581,7 +6506,7 @@ function moveNavPill(nav, animate) {
     const rel = Math.max(-1, Math.min(1, ((cx - r.left) / Math.max(1, r.width) - 0.5) * 2));
     bar.style.setProperty('--tap-x', ((cx - r.left) / Math.max(1, r.width) * 100).toFixed(1) + '%');
     bar.classList.add('bending');
-    bar.style.transform = `perspective(540px) rotateY(${(rel * 3.6).toFixed(2)}deg) rotateX(2.4deg) translateY(1.5px) scale(0.992)`;
+    bar.style.transform = `perspective(560px) rotateY(${(rel * 2.8).toFixed(2)}deg) rotateX(1.8deg) translateY(1px)`;
   };
   const release = () => {
     if (!bar.classList.contains('bending')) return;
@@ -6606,27 +6531,214 @@ function setTab(t, userAction) {
   if (S.dirty.has(t)) renderTab(t);
   TABS.forEach(x => {
     const sec = $('#tab-' + x);
+    if (!sec) return;
     sec.hidden = x !== t;
-    sec.classList.remove('tab-ctx-r', 'tab-ctx-l', 'cal-expand');
+    sec.classList.remove('tab-enter', 'cal-expand');
   });
   const activeSec = $('#tab-' + t);
   if (activeSec && prevTab && prevTab !== t) {
     void activeSec.offsetWidth;
-    if (t === 'cal') activeSec.classList.add('cal-expand');
-    else {
-      const pi = NAV_ORDER.indexOf(prevTab === 'cal' ? 'plan' : prevTab);
-      const ni = NAV_ORDER.indexOf(t);
-      if (pi >= 0 && ni >= 0 && pi !== ni) activeSec.classList.add(ni > pi ? 'tab-ctx-r' : 'tab-ctx-l');
-    }
+    activeSec.classList.add(t === 'cal' ? 'cal-expand' : 'tab-enter');
   }
-  const nav = t === 'cal' ? 'plan' : t;  // календарь открывается из «Плана» — в меню горит «План»
+  const nav = t === 'cal' ? 'plan' : (t === 'lessons' ? 'deals' : t);
   document.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === nav)));
   moveNavPill(nav, !!(userAction && prevTab && prevTab !== t));
-  if (userAction && prevTab && prevTab !== t) uiSound('tab', nav);
   LS.set('bj-tab', t);
   window.scrollTo(0, 0);
   if (t === 'plan') requestAnimationFrame(() => { positionDeckPill(false); wireCardScrollFades(); });
   if (t === 'lessons' && S.ready) loadNotes();
+}
+
+/* ---------- Выжимка по делу при клике на задачу дня (с копированием и ссылками) ---------- */
+function extractUrls(txt) {
+  const m = String(txt || '').match(/https?:\/\/[^\s)»"'>]+/gi) || [];
+  return Array.from(new Set(m.map(u => u.replace(/[.,;:!?]+$/, ''))));
+}
+async function copyText(txt) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); toast('Текст скопирован'); return; }
+  } catch (_) {}
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0;left:-9999px';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); toast('Текст скопирован'); } catch (_) { toast('Выдели текст и скопируй'); }
+  ta.remove();
+}
+function openTaskDetail(evId, evDate) {
+  const ev = S.events.find(e => e.id === evId);
+  if (!ev) return;
+  const d = evDate || ev.date || today();
+  const done = Array.isArray(ev.done) && ev.done.includes(d);
+  const place = taskPlace({ ev, title: ev.title });
+  const placeLabel = place === 'work' ? 'На работе' : 'Дома';
+  const title = evTitle(ev);
+  const note = String(ev.note || '').trim();
+  const fullText = [title, note].filter(Boolean).join('\n\n');
+  const urls = extractUrls(fullText);
+  // Ищем связанное дело из deals.json, если задача относится к проекту
+  const low = fullText.toLowerCase();
+  const relatedDeal = ((S.deals && S.deals.deals) || []).find(dl =>
+    (dl.id === 'iishka' && /иишечк|aione|rag|wol|openwrt/.test(low)) ||
+    (dl.id === 'ai-hub' && /офлайн-хаб|ии-хаб|миш|tinyasr|crm/.test(low)) ||
+    (dl.id === 'whale' && /кит|паяльн|муфт/.test(low))
+  );
+  S.cur = { type: 'td-info', evId, d, copyTxt: fullText };
+  const upd = isUpdEv(ev);
+  openSheet(`<div class="td-info-head">
+      <span class="tag${place === 'work' ? ' study' : ''}">${esc(placeLabel)}</span>
+      <span class="chip">${esc(short(d))}${ev.time ? ' · ' + esc(ev.time) : ''}</span>
+      ${done ? '<span class="chip good">Сделано ✓</span>' : ''}
+    </div>
+    <h2 class="sh-title">Информация по делу</h2>
+    <div class="td-info-box"><b>${esc(title)}</b>${note ? `<p>${esc(note).replace(/\n/g, '<br>')}</p>` : '<p>Нажми «Скопировать текст» или выдели нужную часть прямо здесь.</p>'}</div>
+    ${urls.length ? `<div class="td-info-links">${urls.map(u => `<a class="td-info-link" href="${esc(u)}" target="_blank" rel="noopener">${ico('ext')}<span>${esc(u.replace(/^https?:\/\//, ''))}</span></a>`).join('')}</div>` : ''}
+    ${relatedDeal ? `<button type="button" class="btn block" style="margin-bottom:8px" data-action="deal-open" data-id="${esc(relatedDeal.id)}">Открыть раздел: ${esc(relatedDeal.title)} →</button>` : ''}
+    <button type="button" class="btn primary block" data-action="td-copy">${ico('copy')} Скопировать текст</button>
+    <div class="td-info-acts">
+      <button type="button" class="btn${done ? '' : ' money'}" data-action="td-info-done" data-id="${esc(ev.id)}" data-date="${esc(d)}">${done ? 'Вернуть в план' : '✓ Сделано'}</button>
+      ${upd ? '<button type="button" class="btn" data-action="upd-open">Открыть УПД</button>' : `<button type="button" class="btn" data-action="event" data-id="${esc(ev.id)}" data-date="${esc(d)}">Изменить</button>`}
+    </div>`);
+}
+
+/* ---------- Вкладка «Дела»: проекты, направления, прогресс-бары и встроенная CRM ---------- */
+function dealsList() { return (S.deals && Array.isArray(S.deals.deals)) ? S.deals.deals : []; }
+function dealRecalc(dl) {
+  const secs = Array.isArray(dl.sections) ? dl.sections : [];
+  const pcts = [];
+  secs.forEach(sec => {
+    const ts = Array.isArray(sec.tasks) ? sec.tasks : [];
+    if (ts.length) {
+      const done = ts.filter(t => t.done).length;
+      const inProg = ts.filter(t => !t.done && t.crmStatus === 'in_progress').length;
+      sec.progress = Math.max(0, Math.min(100, Math.round((done + inProg * 0.35) / ts.length * 100)));
+    }
+    pcts.push(Number(sec.progress) || 0);
+  });
+  if (pcts.length) dl.progress = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length);
+}
+function renderDeals() {
+  const box = $('#tab-deals'); if (!box) return;
+  if (!S.ready) { box.innerHTML = bannerHtml(); return; }
+  const list = dealsList();
+  const upd = (S.deals && S.deals.updatedAt) ? dm(S.deals.updatedAt) : '';
+  const avg = list.length ? Math.round(list.reduce((a, d) => a + (Number(d.progress) || 0), 0) / list.length) : 0;
+  box.innerHTML = `<div class="dl-head"><div><h2>Дела</h2><small>${list.length} ${plural(list.length, 'проект', 'проекта', 'проектов')} · общий прогресс ${avg}%${upd ? ' · синхр. ' + esc(upd) : ''}</small></div><button type="button" class="btn sm" data-action="refresh">Синхр.</button></div>
+    ${list.length ? `<div class="dl-grid">${list.map(dl => {
+      const secs = Array.isArray(dl.sections) ? dl.sections : [];
+      const tTot = secs.reduce((a, s) => a + ((s.tasks || []).length), 0);
+      const tDone = secs.reduce((a, s) => a + ((s.tasks || []).filter(t => t.done).length), 0);
+      const hasCrm = !!(dl.crm && dl.crm.enabled);
+      const linked = Array.isArray(dl.planTasks) ? dl.planTasks.length : 0;
+      return `<button type="button" class="dl-card" style="--dc:${esc(dl.color || '#2563EB')}" data-action="deal-open" data-id="${esc(dl.id)}">
+        <div class="dl-top"><span class="dl-ic">${ico(dl.icon || 'briefcase')}</span><span class="dl-t"><b>${esc(dl.title)}</b><small>${esc(dl.subtitle || '')}</small></span><span class="dl-pct">${Number(dl.progress) || 0}%</span></div>
+        <div class="dl-bar"><i style="width:${Math.max(2, Number(dl.progress) || 0)}%"></i></div>
+        <div class="dl-meta">
+          ${dl.statusLabel ? `<span class="dl-pill-tag">${esc(dl.statusLabel)}</span>` : ''}
+          <span class="dl-pill-tag">${secs.length} ${plural(secs.length, 'раздел', 'раздела', 'разделов')} · ${tDone}/${tTot}</span>
+          ${hasCrm ? '<span class="dl-pill-tag crm">CRM синхр.</span>' : ''}
+          ${linked ? `<span class="dl-pill-tag">В плане: ${linked}</span>` : ''}
+        </div>
+      </button>`;
+    }).join('')}</div>` : '<p class="note">Дела ещё не загружены. Нажми «Синхр.» справа сверху.</p>'}`;
+}
+function openDeal(id, keepScroll) {
+  const dl = dealsList().find(x => x.id === id); if (!dl) return;
+  S.cur = { type: 'deal', id };
+  const col = dl.color || '#2563EB';
+  const secs = Array.isArray(dl.sections) ? dl.sections : [];
+  const planTasks = Array.isArray(dl.planTasks) ? dl.planTasks : [];
+  const crm = dl.crm && dl.crm.enabled ? dl.crm : null;
+  const crmBtn = crm ? `<button type="button" class="dl-crm-btn" data-action="deal-crm" data-id="${esc(dl.id)}"><div><b>${esc(crm.label || 'Открыть CRM проекта')}</b><small>${crm.tasks ? crm.tasks.length + ' задач · ' + (crm.leads || []).length + ' пилотов' : 'Синхронизировано'}${crm.updatedAt ? ' · ' + esc(crm.updatedAt) : ''}</small></div><span>→</span></button>` : '';
+  const planBlock = planTasks.length ? `<details class="dl-sec" style="--dc:${esc(col)}"><summary><span class="dl-sec-t">Открыто в плане дня</span><span class="dl-sec-b">${planTasks.length}</span></summary><div class="dl-sec-body"><div class="dl-tasks" style="margin-top:8px">${planTasks.map(pt => `<button type="button" class="dl-task" data-action="td-info" data-id="${esc(pt.id)}" data-date="${esc(pt.date)}"><span class="dl-cb">•</span><span class="dl-tx">${esc(pt.title)} <small style="color:var(--muted)">(${esc(dm(pt.date))})</small></span></button>`).join('')}</div></div></details>` : '';
+  const secHtml = secs.map((sec, idx) => {
+    const tasks = Array.isArray(sec.tasks) ? sec.tasks : [];
+    const ideas = Array.isArray(sec.ideas) ? sec.ideas : [];
+    const links = Array.isArray(sec.links) ? sec.links : [];
+    const done = tasks.filter(t => t.done).length;
+    const pct = Number(sec.progress) || 0;
+    return `<details class="dl-sec" style="--dc:${esc(col)}" data-k="dl-${esc(dl.id)}-${esc(sec.id)}"${idx === 0 ? ' open' : openAttr('dl-' + dl.id + '-' + sec.id)}>
+      <summary>
+        <span class="dl-sec-t">${esc(sec.title)}</span>
+        <span class="dl-sec-b">${sec.badge ? esc(sec.badge) + ' · ' : ''}${pct}%</span>
+        <span class="dl-sec-bar"><i style="width:${Math.max(2, pct)}%"></i></span>
+      </summary>
+      <div class="dl-sec-body">
+        ${sec.desc ? `<p class="dl-sec-desc">${esc(sec.desc)}</p>` : ''}
+        ${tasks.length ? `<div class="dl-subh">Задачи (${done}/${tasks.length})</div><div class="dl-tasks">${tasks.map((t, ti) => `<button type="button" class="dl-task${t.done ? ' done' : ''}" data-action="deal-task" data-id="${esc(dl.id)}" data-sec="${esc(sec.id)}" data-ti="${ti}"><span class="dl-cb">${t.done ? '✓' : ''}</span><span class="dl-tx">${esc(t.text)}${t.note ? `<br><small style="color:var(--muted)">${esc(t.note)}</small>` : ''}</span></button>`).join('')}</div>` : ''}
+        ${ideas.length ? `<div class="dl-subh">Идеи и заметки</div><ul class="dl-ideas">${ideas.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${links.length ? `<div class="dl-subh">Ссылки</div><div class="dl-links">${links.map(lk => `<a class="dl-link" href="${esc(lk.url)}" target="_blank" rel="noopener">${esc(lk.label)} ↗</a>`).join('')}</div>` : ''}
+        <form class="dl-add-row" data-deal-add="${esc(dl.id)}" data-sec="${esc(sec.id)}" autocomplete="off"><input placeholder="+ задача или идея в раздел" enterkeyhint="done"><button type="submit" class="btn sm">+</button></form>
+      </div>
+    </details>`;
+  }).join('');
+  openSheet(`<div style="--dc:${esc(col)}">
+    <div class="td-info-head"><span class="dl-pct">${Number(dl.progress) || 0}%</span>${dl.statusLabel ? `<span class="chip">${esc(dl.statusLabel)}</span>` : ''}</div>
+    <h2 class="sh-title">${esc(dl.title)}</h2>
+    ${dl.summary ? `<p class="sh-meta" style="line-height:1.45;margin-top:6px;user-select:text;-webkit-user-select:text">${esc(dl.summary)}</p>` : ''}
+    <div class="dl-bar" style="margin-top:10px"><i style="width:${Math.max(2, Number(dl.progress) || 0)}%"></i></div>
+    ${crmBtn}
+    ${planBlock}
+    ${secHtml}
+  </div>`, !!keepScroll);
+}
+function openDealCrm(id, tab) {
+  const dl = dealsList().find(x => x.id === id); if (!dl || !dl.crm) return;
+  const crm = dl.crm;
+  tab = tab || 'kanban';
+  S.cur = { type: 'deal-crm', id, tab };
+  const tasks = Array.isArray(crm.tasks) ? crm.tasks : [];
+  const leads = Array.isArray(crm.leads) ? crm.leads : [];
+  const acts = Array.isArray(crm.activity) ? crm.activity : [];
+  const byOwner = owner => tasks.filter(t => (t.owner || 'Вместе') === owner);
+  let body = '';
+  if (tab === 'kanban') {
+    const groups = [['Олег', byOwner('Олег')], ['Миша', byOwner('Миша')], ['Вместе', byOwner('Вместе')]];
+    body = groups.filter(([, arr]) => arr.length).map(([own, arr]) => `<h3 class="sec">${esc(own)} · ${arr.filter(x => x.status === 'done').length}/${arr.length}</h3><div class="dl-tasks">${arr.map(t => `<div class="dl-task${t.status === 'done' ? ' done' : ''}" style="cursor:default"><span class="dl-cb">${t.status === 'done' ? '✓' : t.status === 'in_progress' ? '•' : ''}</span><span class="dl-tx"><b>${esc(t.stage || '')}</b> · ${esc(t.title)}${t.note ? `<br><small style="color:var(--muted)">${esc(t.note)}</small>` : ''}</span></div>`).join('')}</div>`).join('');
+  } else if (tab === 'leads') {
+    body = `<p class="sh-meta">${esc(crm.bomEstimate || '')}</p><div class="stack" style="margin-top:10px">${leads.map(l => `<div class="crm-lead"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(l.name)}</b><span class="chip">${esc(l.stage || '')}</span></div><small>${esc(l.useCase || '')}</small><small><b>${esc(l.price || '')}</b>${l.note ? ' · ' + esc(l.note) : ''}</small></div>`).join('')}</div>`;
+  } else {
+    body = `<div class="crm-act" style="margin-top:10px">${acts.map(a => `<div class="crm-act-i"><b>${esc(a.date)} · ${esc(a.who)}</b>${esc(a.text)}</div>`).join('')}</div>`;
+  }
+  const extLink = crm.url ? `<a class="btn primary block" style="margin-top:10px;text-align:center;text-decoration:none" href="${esc(crm.url)}" target="_blank" rel="noopener">Открыть веб-CRM ↗</a>` : `<p class="note" style="margin-top:10px">Синхронизировано с <span class="mono">${esc(crm.localPath || 'ai-hub-shared/crm')}</span> (${esc(crm.updatedAt || '')}). Как только поднимем веб-ссылку CRM — она откроется прямо отсюда.</p>`;
+  openSheet(`<h2 class="sh-title">CRM · ${esc(dl.title)}</h2>
+    <div class="seg" role="group" style="margin-top:10px">${[['kanban', 'Олег / Миша'], ['leads', 'Пилоты / BOM'], ['act', 'Лента']].map(([k, l]) => `<button type="button" data-action="crm-tab" data-id="${esc(id)}" data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>
+    ${body}
+    ${extLink}`, true);
+}
+async function dealToggleTask(dealId, secId, ti) {
+  const dl = dealsList().find(x => x.id === dealId); if (!dl) return;
+  const sec = (dl.sections || []).find(s => s.id === secId); if (!sec || !sec.tasks || !sec.tasks[ti]) return;
+  sec.tasks[ti].done = !sec.tasks[ti].done;
+  dealRecalc(dl);
+  cacheNow();
+  openDeal(dealId, true);
+  if (S.tab === 'deals') renderDeals();
+  const next = await write('deals.json', d => {
+    const x = (d.deals || []).find(y => y.id === dealId);
+    const sc = x && (x.sections || []).find(s => s.id === secId);
+    if (sc && sc.tasks && sc.tasks[ti]) { sc.tasks[ti].done = sec.tasks[ti].done; dealRecalc(x); d.updatedAt = today(); }
+    return d;
+  }, `Дела: ${dl.title} — отметка задачи`, S.deals || { deals: [] });
+  if (next) { S.deals = next; cacheNow(); }
+}
+async function dealAddTask(dealId, secId, text) {
+  text = String(text || '').trim(); if (!text) return;
+  const dl = dealsList().find(x => x.id === dealId); if (!dl) return;
+  const sec = (dl.sections || []).find(s => s.id === secId); if (!sec) return;
+  sec.tasks = Array.isArray(sec.tasks) ? sec.tasks : [];
+  const item = { id: 'dt' + rid().slice(0, 7), text: cap1(text), done: false };
+  sec.tasks.push(item);
+  dealRecalc(dl);
+  cacheNow();
+  openDeal(dealId, true);
+  if (S.tab === 'deals') renderDeals();
+  const next = await write('deals.json', d => {
+    const x = (d.deals || []).find(y => y.id === dealId);
+    const sc = x && (x.sections || []).find(s => s.id === secId);
+    if (sc) { sc.tasks = Array.isArray(sc.tasks) ? sc.tasks : []; sc.tasks.push(item); dealRecalc(x); d.updatedAt = today(); }
+    return d;
+  }, `Дела: ${dl.title} + задача`, S.deals || { deals: [] });
+  if (next) { S.deals = next; cacheNow(); }
 }
 async function shiftPeriod(delta) {
   const k = periodShift(S.period, delta);
@@ -6634,20 +6746,38 @@ async function shiftPeriod(delta) {
   S.period = k; renderMoney();
   await ensureMoney(periodMonths(k)); renderMoney();
 }
+document.addEventListener('submit', ev => {
+  const fm = ev.target && ev.target.closest && ev.target.closest('form[data-deal-add]');
+  if (!fm) return;
+  ev.preventDefault();
+  const inp = fm.querySelector('input'); if (!inp) return;
+  const v = inp.value.trim(); if (!v) return;
+  inp.value = '';
+  dealAddTask(fm.dataset.dealAdd, fm.dataset.sec, v);
+});
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-action]'); if (!b) return;
   const a = b.dataset.action, d = b.dataset.date, id = b.dataset.id;
   if (b.disabled) return;
   if (a === 'day' && S.swipedAt && Date.now() - S.swipedAt < 400) return;
-  // Сохраняем геометрию источника клика для непрерывного FLIP-раскрытия шторки (@web_balash)
-  try {
-    const srcEl = b.closest('.dc-card, .row, .tile, .ms, .pay-mini, .en-card, .pf-card, .bk-mini, .mi') || b;
-    const r = srcEl.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) S.lastOriginRect = { left: r.left, top: r.top, width: r.width, height: r.height };
-  } catch (_) {}
   switch (a) {
-    case 'tab': setTab(b.dataset.tab, true); break;
+    case 'tab': if (!$('#sheet').hidden) closeSheet(); setTab(b.dataset.tab, true); break;
     case 'cal-open': S.calMonth = monthKey(S.planDate || today()); S.dirty.add('cal'); setTab('cal', true); break;
+    case 'deal-open': if (id) openDeal(id); break;
+    case 'deal-crm': if (id) openDealCrm(id); break;
+    case 'crm-tab': if (id) openDealCrm(id, b.dataset.tab); break;
+    case 'deal-task': if (id && b.dataset.sec) dealToggleTask(id, b.dataset.sec, Number(b.dataset.ti)); break;
+    case 'td-info': if (id) openTaskDetail(id, d); break;
+    case 'td-copy': if (S.cur && S.cur.copyTxt) copyText(S.cur.copyTxt); break;
+    case 'td-info-done': {
+      if (id) {
+        busy(b, true);
+        await tdEventToggle(id, d, b);
+        busy(b, false);
+        openTaskDetail(id, d);
+      }
+      break;
+    }
     case 'plan-day': selectPlanDate(d); break;
     case 'plan-today': selectPlanDate(today()); break;
     case 'deck-go': if (b.dataset.card) deckGoTo(b.dataset.card); break;
@@ -7401,7 +7531,11 @@ const ICP = {
   cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v3.5M16 3v3.5"/><circle cx="8.5" cy="13.5" r="1"/><circle cx="12" cy="13.5" r="1"/><circle cx="15.5" cy="13.5" r="1"/><circle cx="8.5" cy="17" r="1"/><circle cx="12" cy="17" r="1"/>',
   wallet: '<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M15.5 14.5h2"/>',
   layers: '<rect x="4" y="4" width="16" height="6.5" rx="2"/><rect x="4" y="13.5" width="16" height="6.5" rx="2"/>',
-  slides: '<rect x="3" y="5" width="12.5" height="14" rx="2.5"/><path d="M18.5 7.5v9"/>'
+  slides: '<rect x="3" y="5" width="12.5" height="14" rx="2.5"/><path d="M18.5 7.5v9"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  ext: '<path d="M14 4h6v6M10 14 20 4"/><path d="M20 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4"/>'
 };
 const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICP[n] || ''}</svg>`;
 const openAttr = k => S.open.has(k) ? ' open' : '';
@@ -7702,6 +7836,7 @@ function openMenu() {
     ['shop', 'cart', 'Покупки', (() => { const n = shopItems().filter(x => !x.done).length; return n ? n + ' в списке' : 'список'; })(), 'c-orange'],
     ['auto-setup', 'sms', 'Автозапись', 'SMS банка', 'c-gray'],
     ['demo-toggle', 'film', demo() ? 'Демо: вкл' : 'Демо-режим', demo() ? 'нажми, чтобы выключить' : 'скрыть долги', demo() ? 'c-red' : 'c-gray'],
+    ['tab', 'book', 'Учёба (архив)', 'уроки и заметки', 'c-gray', 'data-tab="lessons"'],
     ['settings', 'gear', 'GitHub', S.lastLoad ? 'обновлено ' + hhmm(new Date(S.lastLoad)) : 'подключение', 'c-gray']
   ]);
   openSheet(`<h2 class="sh-title">Меню</h2><div id="cu-box">${usageHtml()}</div><div class="menu-grid">${items.map(([a, i, t, sub, c, extra]) => `<button type="button" class="mi ${c}" data-action="${a}" ${extra || ''}><span class="mi-ic">${ico(i)}</span><span class="mi-t">${esc(t)}</span>${sub ? `<span class="mi-s">${esc(sub)}</span>` : ''}</button>`).join('')}</div>`, false, 'drawer');
