@@ -1882,6 +1882,12 @@ details.blk[open]>:not(summary),.dl-sec[open]>.dl-sec-body{animation:softReveal 
     --slab-edge:#0B0E14; --slab-rim:rgba(255,255,255,.16); --slab-shadow:rgba(0,0,0,.72);
   }
 }
+.deck-stage,.deck-tabs,.tabs,.wk-strip-shell,.dl-grid{
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+.deck-stage input,.deck-stage textarea,.td-info-box,.dl-sec-desc,.dl-ideas,.cl-t,.md{
+  -webkit-user-select:text;user-select:text;
+}
 .deck-stage{
   position:relative;height:calc(var(--deck-h) + 30px);margin:0 0 10px;
   touch-action:pan-y;
@@ -2608,6 +2614,6 @@ body[data-tab="deals"]{--accent:#2563EB}
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20261230f"></script>
+<script src="app.js?v=20261230g"></script>
 </body>
 </html>

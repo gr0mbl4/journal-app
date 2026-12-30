@@ -3626,8 +3626,17 @@ function applyDeckPositions(stage, orderIds, activeId, flownOutEl) {
 function deckOrderOf(stage) {
   return Array.from(document.querySelectorAll('#deck-tabs .dt-tab')).map(b => b.dataset.card);
 }
+function flushDeckCommit() {
+  if (typeof S.deckCommit === 'function') {
+    const fn = S.deckCommit;
+    S.deckCommit = null;
+    clearTimeout(S.deckT); S.deckT = 0;
+    fn();
+  }
+}
 function deckGoTo(cardId, swipeDir) {
   const stage = document.getElementById('deck-stage'); if (!stage) return;
+  flushDeckCommit();
   const order = deckOrderOf(stage);
   if (order.length < 2 || !order.includes(cardId)) return;
   if (cardId === S.deckCard) return;
@@ -3645,8 +3654,8 @@ function deckGoTo(cardId, swipeDir) {
   const nextExp = nextEl.classList.contains('dc-sport') && nextEl.classList.contains('is-expanded');
   stage.classList.toggle('has-expanded-sport', nextExp);
   const ps = document.getElementById('plan-stage'); if (ps) ps.classList.toggle('sport-expanded', nextExp);
-  clearTimeout(S.deckT);
-  S.deckT = setTimeout(() => applyDeckPositions(stage, order, cardId, curEl), 285);
+  S.deckCommit = () => applyDeckPositions(stage, order, cardId, curEl);
+  S.deckT = setTimeout(flushDeckCommit, 275);
 }
 function wirePlanDeck() {
   const stage = document.getElementById('deck-stage');
@@ -3696,9 +3705,11 @@ function wirePlanDeck() {
   };
   const start = (cx, cy, target) => {
     if (DRAG.lift) return;
-    if (target && target.closest && target.closest('textarea, select, button.td-c, button.btn')) return;
+    if (target && target.closest && target.closest('textarea, select, button.td-c')) return;
     startedOnIn = !!(target && target.closest && target.closest('input, button.sb'));
     if (startedOnIn && !(target && target.closest && target.closest('.dc-sport.is-expanded'))) return;
+    // Если прошлый быстрый свайп ещё не завершил 275мс таймер — мгновенно фиксируем его, чтобы серия свайпов не зависала!
+    flushDeckCommit();
     order = deckOrderOf(stage);
     const N = order.length;
     if (N < 2) return;
@@ -3713,7 +3724,6 @@ function wirePlanDeck() {
     cardThirdR = N > 2 ? byId(order[(curIdx - 2 + N) % N]) : null;
     if (cardThirdL === front || cardThirdL === cardNextL) cardThirdL = null;
     if (cardThirdR === front || cardThirdR === cardNextR) cardThirdR = null;
-    clearTimeout(S.deckT);
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     x0 = cx; y0 = cy; t0 = Date.now(); dx = 0; pendDx = 0; mode = null; incoming = null; third = null;
   };
@@ -3721,8 +3731,8 @@ function wirePlanDeck() {
     if (!front || mode === 'v' || DRAG.lift) { if (DRAG.lift) cancel(); return; }
     const ddx = cx - x0, ddy = cy - y0;
     if (!mode) {
-      const thresh = startedOnIn ? 22 : 9;
-      const ratio = startedOnIn ? 1.6 : 1.3;
+      const thresh = startedOnIn ? 20 : 8;
+      const ratio = startedOnIn ? 1.45 : 1.15;
       if (Math.abs(ddx) < thresh && Math.abs(ddy) < 10) return;
       if (Math.abs(ddx) > Math.abs(ddy) * ratio && Math.abs(ddx) >= thresh) {
         mode = 'h';
@@ -3742,12 +3752,21 @@ function wirePlanDeck() {
     if (third) { third.classList.remove('swiping'); third.style.transform = ''; third.style.opacity = ''; }
     front = null; incoming = null; third = null; cardNextL = cardNextR = cardThirdL = cardThirdR = null; mode = null; startedOnIn = false;
   };
-  const end = () => {
+  const end = ev => {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    if (mode !== 'h' || !front) { cancel(); return; }
+    if (!front) { cancel(); return; }
+    const ct = ev && ev.changedTouches && ev.changedTouches[0];
+    if (ct) {
+      const fdx = ct.clientX - x0, fdy = ct.clientY - y0;
+      if (mode === 'h') dx = fdx;
+      else if (mode !== 'v' && Math.abs(fdx) > 22 && Math.abs(fdx) > Math.abs(fdy) * 1.1 && (Date.now() - t0) < 350) {
+        mode = 'h'; dx = fdx;
+      }
+    }
+    if (mode !== 'h') { cancel(); return; }
     const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
     const N = order.length;
-    if (Math.abs(dx) > 52 || (Math.abs(dx) > 24 && vx > 0.32)) {
+    if (Math.abs(dx) > 40 || (Math.abs(dx) > 18 && vx > 0.22)) {
       const dir = dx < 0 ? -1 : 1;
       const nextIdx = dx < 0 ? (curIdx + 1) % N : (curIdx - 1 + N) % N;
       const nextId = order[nextIdx];
@@ -3774,8 +3793,8 @@ function wirePlanDeck() {
       S.deckSwipedAt = Date.now();
       const stRef = stage, ordRef = order.slice();
       front = null; incoming = null; third = null; cardNextL = cardNextR = cardThirdL = cardThirdR = null; mode = null; startedOnIn = false;
-      clearTimeout(S.deckT);
-      S.deckT = setTimeout(() => applyDeckPositions(stRef, ordRef, nextId, flown), 285);
+      S.deckCommit = () => applyDeckPositions(stRef, ordRef, nextId, flown);
+      S.deckT = setTimeout(flushDeckCommit, 275);
     } else {
       front.classList.remove('swiping');
       front.style.transform = ''; front.style.opacity = '';
@@ -3786,7 +3805,7 @@ function wirePlanDeck() {
   };
   stage.addEventListener('touchstart', e => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); }, { passive: true });
   stage.addEventListener('touchmove', e => { if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e); }, { passive: false });
-  stage.addEventListener('touchend', end);
+  stage.addEventListener('touchend', e => end(e));
   stage.addEventListener('touchcancel', cancel);
   stage.addEventListener('mousedown', e => { if (e.button === 0 && !e.sourceCapabilities?.firesTouchEvents) start(e.clientX, e.clientY, e.target); });
   window.addEventListener('mousemove', e => { if (front) move(e.clientX, e.clientY, e); });
@@ -6916,8 +6935,8 @@ function setTab(t, userAction, swipeDir) {
     if (curIdx < 0 || e.touches.length !== 1 || DRAG.lift || mode === 'v') return;
     const ddx = e.touches[0].clientX - x0, ddy = e.touches[0].clientY - y0;
     if (!mode) {
-      if (Math.abs(ddx) < 11 && Math.abs(ddy) < 11) return;
-      if (Math.abs(ddx) > Math.abs(ddy) * 1.4) {
+      if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
+      if (Math.abs(ddx) > Math.abs(ddy) * 1.18) {
         mode = 'h';
         if (activeSec) {
           activeSec.classList.remove('tab-enter', 'tab-enter-l', 'tab-enter-r');
@@ -6929,12 +6948,20 @@ function setTab(t, userAction, swipeDir) {
     if (!tabRaf) tabRaf = requestAnimationFrame(paintTab);
     if (e.cancelable) e.preventDefault();
   };
-  const onEnd = () => {
+  const onEnd = e => {
     if (tabRaf) { cancelAnimationFrame(tabRaf); tabRaf = 0; }
+    const ct = e && e.changedTouches && e.changedTouches[0];
+    if (curIdx >= 0 && ct) {
+      const fdx = ct.clientX - x0, fdy = ct.clientY - y0;
+      if (mode === 'h') dx = fdx;
+      else if (mode !== 'v' && Math.abs(fdx) > 24 && Math.abs(fdx) > Math.abs(fdy) * 1.1 && (Date.now() - t0) < 350) {
+        mode = 'h'; dx = fdx;
+      }
+    }
     if (mode === 'h' && curIdx >= 0) {
       const dt = Math.max(1, Date.now() - t0), vx = Math.abs(dx) / dt;
       const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
-      const canSwitch = nextIdx >= 0 && nextIdx < NAV_ORDER.length && (Math.abs(dx) > 52 || (Math.abs(dx) > 26 && vx > 0.32));
+      const canSwitch = nextIdx >= 0 && nextIdx < NAV_ORDER.length && (Math.abs(dx) > 44 || (Math.abs(dx) > 20 && vx > 0.24));
       if (canSwitch) {
         S.tabSwipedAt = Date.now();
         setTab(NAV_ORDER[nextIdx], true, dx < 0 ? 'l' : 'r');
@@ -6952,8 +6979,8 @@ function setTab(t, userAction, swipeDir) {
   };
   document.addEventListener('touchstart', onStart, { passive: true });
   document.addEventListener('touchmove', onMove, { passive: false });
-  document.addEventListener('touchend', onEnd, { passive: true });
-  document.addEventListener('touchcancel', onEnd, { passive: true });
+  document.addEventListener('touchend', e => onEnd(e), { passive: true });
+  document.addEventListener('touchcancel', e => onEnd(e), { passive: true });
 })();
 
 /* ---------- Выжимка по делу при клике на задачу дня (с копированием и ссылками) ---------- */
