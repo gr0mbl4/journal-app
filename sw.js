@@ -1,12 +1,12 @@
 // Офлайн-оболочка журнала: страница и скрипт берутся из кэша, если нет сети.
 // Данные (api.github.com) сюда не попадают — они в localStorage приложения.
-const CACHE = 'bj-shell-20270101a';
+const CACHE = 'bj-shell-20270101b';
 const STATIC = ['./manifest.webmanifest', './icon-192.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
-    const res = await fetch('./index.html', { cache: 'no-store' });
+    const res = await fetch('./index.html?sw=' + Date.now(), { cache: 'no-store' });
     const html = await res.clone().text();
     await c.put('./index.html', res);
     const scripts = Array.from(html.matchAll(/<script src="([^"]+)"/g)).map(m => './' + m[1]);
@@ -28,13 +28,20 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
   if (u.origin !== self.location.origin) return;
-  if (u.searchParams.has('vcheck')) return; // проверка новой версии — всегда сеть, мимо кэша
+  if (u.searchParams.has('vcheck') || u.searchParams.has('sw')) return; // проверка новой версии — всегда сеть, мимо кэша
   if (r.mode === 'navigate') {
-    // Сразу из кэша (журнал открывается мгновенно даже при плохой сети), свежая версия — в фоне, со следующего открытия.
-    const cp = caches.open(CACHE);
-    const net = fetch(r, { cache: 'no-store' }).then(async res => { if (res.ok) await (await cp).put('./index.html', res.clone()); return res; }).catch(() => null);
-    e.waitUntil(net.then(() => {}));
-    e.respondWith((async () => (await (await cp).match('./index.html')) || (await net) || Response.error())());
+    // Сначала сеть (таймаут 1.8 с), чтобы обновления подтягивались с 1-го открытия; без сети — мгновенно кэш.
+    e.respondWith((async () => {
+      const c = await caches.open(CACHE);
+      const netP = fetch('./index.html?sw=' + Date.now(), { cache: 'no-store' }).then(res => {
+        if (res && res.ok) c.put('./index.html', res.clone());
+        return res;
+      }).catch(() => null);
+      const cached = await c.match('./index.html');
+      if (!cached) return (await netP) || Response.error();
+      const fast = await Promise.race([netP, new Promise(resolve => setTimeout(() => resolve(null), 1800))]);
+      return fast || cached;
+    })());
     return;
   }
   // Скрипт и иконки версионированы — кэш, потом сеть.
