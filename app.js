@@ -3337,60 +3337,59 @@ function taskItemHtml(x, keyPrefix) {
   return `<div class="td-i k-${x.k}${x.done ? ' done' : ''}${x.skipped ? ' skipped' : ''}" data-sort-item data-ok="${esc(x.ok)}"${x.ev ? ` data-ev-id="${esc(x.ev.id)}"` : ''} data-ev-date="${esc(x.evDate || '')}"><button type="button" class="td-m" ${mainAct} data-k="${esc(id)}"><span class="td-t">${esc(x.title)}</span>${x.sub ? `<span class="td-s">${esc(x.sub)}</span>` : ''}</button>${chk}</div>`;
 }
 const RAZBOR_RE = /^(?:разобрать|разбор)\s*:/i;
-function isRazborItem(x) {
-  if (!x || !x.ev) return false;
-  const t = evTitle(x.ev) || x.title || '';
-  return RAZBOR_RE.test(t) || /^evp\d+/.test(x.ev.id || '');
+function isRazborEv(ev) {
+  if (!ev) return false;
+  const t = evTitle(ev) || '';
+  return RAZBOR_RE.test(t) || /^evp\d+/.test(ev.id || '');
 }
+function isRazborItem(x) { return !!(x && isRazborEv(x.ev)); }
 function razborCleanTitle(s) {
   return String(s || '').replace(RAZBOR_RE, '').replace(/\s*\(https?:\/\/[^)]+\)/gi, '').replace(/\s*https?:\/\/\S+/gi, '').trim() || String(s || '');
 }
-function razborItemsFor(d) {
-  const study = S.studyCache || buildStudy();
-  const sport = S.sportList && S.sportList.length ? S.sportList : buildSport();
-  return todayItems(d, study, sport).filter(x => x.k !== 'sport' && taskPlace(x) !== 'work' && isRazborItem(x));
+function allRazborItems() {
+  return (S.events || []).filter(isRazborEv).map(ev => {
+    const od = ev.date || today();
+    const done = Array.isArray(ev.done) && (ev.done.includes(od) || ev.done.length > 0);
+    return { ev, evDate: od, done };
+  }).sort((a, b) => (a.done - b.done) || String(b.evDate).localeCompare(String(a.evDate)) || String(b.ev.id || '').localeCompare(String(a.ev.id || '')));
 }
-function openRazborSheet(d, keepScroll) {
-  d = d || S.planDate || today();
-  const list = razborItemsFor(d);
-  const doneCnt = list.filter(x => x.done).length, tot = list.length;
+function openRazborSheet(keepScroll) {
+  const list = allRazborItems();
+  const doneCnt = list.filter(x => x.done).length, tot = list.length, openCnt = tot - doneCnt;
   const pct = tot ? Math.round(doneCnt / tot * 100) : 0;
   const allDone = tot > 0 && doneCnt >= tot;
-  S.cur = { type: 'razbor', d };
-  const rows = list.map(x => {
-    const ev = x.ev, od = x.evDate || d;
+  S.cur = { type: 'razbor' };
+  const renderRow = x => {
+    const ev = x.ev, od = x.evDate || today();
     const raw = [evTitle(ev), ev.note || ''].filter(Boolean).join('\n');
     const urls = extractUrls(raw);
     const title = razborCleanTitle(evTitle(ev));
-    const sub = [x.sub, urls[0] ? urls[0].replace(/^https?:\/\/(www\.)?/, '').slice(0, 42) : ''].filter(Boolean).join(' · ');
+    const sub = [short(od), urls[0] ? urls[0].replace(/^https?:\/\/(www\.)?/, '').slice(0, 40) : ''].filter(Boolean).join(' · ');
     return `<div class="rz-row${x.done ? ' on' : ''}">
       <button type="button" class="rz-chk" data-action="razbor-tog" data-id="${esc(ev.id)}" data-date="${esc(od)}" aria-label="${x.done ? 'Снять отметку' : 'Отметить разобранным'}">${x.done ? '✓' : ''}</button>
       <button type="button" class="rz-main" data-action="td-info" data-id="${esc(ev.id)}" data-date="${esc(od)}"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>
       ${urls[0] ? `<a class="rz-ext" href="${esc(urls[0])}" target="_blank" rel="noopener" aria-label="Открыть ссылку">${ico('ext')}</a>` : '<span></span>'}
     </div>`;
-  }).join('');
-  openSheet(`<div class="sh-eyebrow"><span class="tag">Дома · Разборы</span></div>
+  };
+  const openRows = list.filter(x => !x.done).map(renderRow).join('');
+  const doneList = list.filter(x => x.done);
+  const doneRows = doneList.slice(0, 15).map(renderRow).join('');
+  const moreDone = doneList.length > 15 ? `<details class="rz-more"><summary>Ещё разобранные (${doneList.length - 15})</summary><div class="dp-list">${doneList.slice(15).map(renderRow).join('')}</div></details>` : '';
+  openSheet(`<div class="sh-eyebrow"><span class="tag">Дела · Разборы</span></div>
     <h2 class="sh-title">Разборы</h2>
-    <p class="sh-meta">${tot ? `Нажми на пункт, чтобы открыть выжимку и ссылки, или отметь галочкой.` : 'На этот день разборов нет.'}</p>
+    <p class="sh-meta">${tot ? (openCnt ? `Осталось разобрать ${openCnt} · нажми на пункт, чтобы открыть выжимку и ссылки, или отметь галочкой.` : 'Все материалы разобраны — можно открыть любой для выжимки или ссылки.') : 'Пока нет постов и рилсов на разбор.'}</p>
     ${tot ? `<div class="dp-prog${allDone ? ' all' : ''}"><span class="dp-bar"><i style="width:${pct}%"></i></span><span>${doneCnt} / ${tot}</span></div>` : ''}
     ${allDone ? '<div class="callout ok" style="margin:0 0 10px">Все разборы закрыты ✓</div>' : ''}
-    <div class="dp-list">${rows}</div>`, keepScroll);
+    <div class="dp-list">${openRows}${openRows && doneRows ? '<div class="rz-sep">Разобрано</div>' : ''}${doneRows}</div>${moreDone}`, keepScroll);
 }
 function placeCardHtml(place, d, items, posIdx, isDeck, keyPrefix) {
   const isWork = place === 'work';
   const title = isWork ? 'На работе' : 'Дома';
   const icon = isWork ? 'briefcase' : 'home';
-  const razbors = !isWork ? items.filter(isRazborItem) : [];
-  const regular = !isWork ? items.filter(x => !isRazborItem(x)) : items;
-  const rDone = razbors.filter(x => x.done).length, rTot = razbors.length, rOpen = rTot - rDone;
-  const done = regular.filter(x => x.done).length + (rTot > 0 && rOpen === 0 ? 1 : 0);
-  const tot = regular.length + (rTot > 0 ? 1 : 0);
+  const done = items.filter(x => x.done).length, tot = items.length;
   const pct = tot ? Math.round(done / tot * 100) : 0;
   const complete = tot > 0 && done >= tot;
-  const razborRow = rTot > 0
-    ? `<button type="button" class="td-i td-razbor${rOpen === 0 ? ' done' : ''}" data-action="razbor-open" data-date="${d}"><span class="td-rz-ic">${ico('book')}</span><span class="td-rz-b"><span class="td-t">Разборы</span><span class="td-s">${rOpen ? `Осталось ${rOpen} из ${rTot} · посты и рилсы` : `Все ${rTot} разобраны ✓`}</span></span><span class="td-rz-cnt">${rDone}/${rTot} ›</span></button>`
-    : '';
-  const rows = razborRow + regular.map(x => taskItemHtml(x, keyPrefix)).join('');
+  const rows = items.map(x => taskItemHtml(x, keyPrefix)).join('');
   const emptyHint = isWork ? 'На работе дел пока нет. Можно добавить ниже или перетащить задачу из «Дома».' : 'Дома дел пока нет. Можно добавить ниже или перетащить задачу из «На работе».';
   return `<section class="dc-card dc-${place}${isDeck ? ' deck-card' : ''}${complete ? ' is-complete' : ''}" data-card-id="${place}" data-place-card="${place}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
     <div class="dc-h"><span class="dc-ic">${ico(icon)}</span><span class="dc-ht"><b>${title}</b><small>${tot ? `${done} из ${tot} сделано` : 'пусто'}</small></span><span class="dc-cnt">${done}/${tot}</span></div>
@@ -3565,9 +3564,7 @@ function dayStageHtml(d, study, sport) {
   const nonSport = items.filter(x => x.k !== 'sport');
   const workItems = nonSport.filter(x => taskPlace(x) === 'work');
   const homeItems = nonSport.filter(x => taskPlace(x) !== 'work');
-  const homeRazOpen = homeItems.filter(x => isRazborItem(x) && !x.done).length;
-  const homeRegOpen = homeItems.filter(x => !isRazborItem(x) && !x.done).length;
-  const homeBadgeCnt = homeRegOpen + (homeRazOpen > 0 ? 1 : 0);
+  const homeBadgeCnt = homeItems.filter(x => !x.done).length;
   const activeSports = sports.filter(i => workoutHasAnyValue(i));
   const pendingSports = sports.filter(i => !workoutHasAnyValue(i) && !i.state);
   const doneSports = sports.filter(i => !workoutHasAnyValue(i) && !!i.state);
@@ -3999,7 +3996,7 @@ function todayItems(d, study, sport) {
     open: `data-action="study" data-date="${e.date}" data-key="${esc(e.L.key)}" data-part="${e.part}"`, openLabel: 'Открыть урок', more: e.L.doc ? lessonMore(e.L.doc) : '' }));
   sport.filter(i => i.eff === d).forEach(i => out.push({ k: 'sport', ok: 'sp-' + i.id, key: 'sp-' + i.id, title: sportShort(i), sub: i.state === 'other' ? (i.note || 'сделал другое') : i.sub, done: i.state === 'done' || i.state === 'other', skipped: i.state === 'skipped',
     open: `data-action="sport" data-id="${esc(i.id)}"`, openLabel: 'Открыть тренировку', chk: i.state ? '' : `data-action="sp-done" data-id="${esc(i.id)}"`, more: sportMore(i) }));
-  eventsOn(d).forEach(o => { const upd = isUpdEv(o.ev), od = o.date; out.push({ k: upd ? 'ev k-upd' : isBossEv(o.ev) ? 'ev k-boss' : 'ev', ev: o.ev, evDate: od, ok: 'ev-' + o.ev.id, key: 'ev-' + o.ev.id, title: evTitle(o.ev), sub: [o.carried ? '↪ перенесено с ' + short(od) : '', o.carried ? '' : o.ev.time || '', repeatLabel(o.ev.repeat) ? '↻ ' + repeatLabel(o.ev.repeat) : ''].filter(Boolean).join(' · '), done: o.done,
+  eventsOn(d).filter(o => !isRazborEv(o.ev)).forEach(o => { const upd = isUpdEv(o.ev), od = o.date; out.push({ k: upd ? 'ev k-upd' : isBossEv(o.ev) ? 'ev k-boss' : 'ev', ev: o.ev, evDate: od, ok: 'ev-' + o.ev.id, key: 'ev-' + o.ev.id, title: evTitle(o.ev), sub: [o.carried ? '↪ перенесено с ' + short(od) : '', o.carried ? '' : o.ev.time || '', repeatLabel(o.ev.repeat) ? '↻ ' + repeatLabel(o.ev.repeat) : ''].filter(Boolean).join(' · '), done: o.done,
     open: upd ? 'data-action="upd-open"' : `data-action="event" data-id="${esc(o.ev.id)}" data-date="${od}"`, openLabel: upd ? 'Открыть УПД' : 'Изменить', chk: `data-action="td-ev" data-id="${esc(o.ev.id)}" data-date="${od}"` }); });
   out.forEach((x, n) => { x.n = n; });
   // свой порядок дня (перетащил удержанием): идёт как день, сделанное остаётся на месте; новое — в конец
@@ -5196,7 +5193,7 @@ const NAV_REOPEN = {
   books: () => openBooks(),
   book: c => openBook(c.id),
   page: c => openPage(c.id),
-  razbor: c => openRazborSheet(c.d),
+  razbor: () => openRazborSheet(),
   'duty-pack': c => openDutyPack(c.d)
 };
 const NAV_ALWAYS = new Set(['ex', 'cx', 'sport', 'recipe', 'req']);
@@ -7359,10 +7356,21 @@ function renderDeals() {
   const box = $('#tab-deals'); if (!box) return;
   if (!S.ready) { box.innerHTML = bannerHtml(); return; }
   const list = dealsList();
+  const raz = allRazborItems();
+  const rTot = raz.length, rDone = raz.filter(x => x.done).length, rOpen = rTot - rDone;
+  const rPct = rTot ? Math.round(rDone / rTot * 100) : 100;
+  const razCard = `<button type="button" class="dl-card dl-card-razbor" style="--dc:#0EA5E9" data-action="razbor-open">
+    <div class="dl-top"><span class="dl-ic">${ico('book')}</span><span class="dl-t"><b>Разборы</b><small>Посты, рилсы и материалы из Telegram</small></span><span class="dl-pct">${rOpen ? `${rOpen} нов.` : '✓'}</span></div>
+    <div class="dl-bar"><i style="width:${rTot ? Math.max(2, rPct) : 100}%"></i></div>
+    <div class="dl-meta">
+      <span class="dl-pill-tag${rOpen ? ' rz-open' : ''}">${rOpen ? `Осталось: ${rOpen}` : 'Всё разобрано ✓'}</span>
+      <span class="dl-pill-tag">Разобрано ${rDone}/${rTot}</span>
+    </div>
+  </button>`;
   const upd = (S.deals && S.deals.updatedAt) ? dm(S.deals.updatedAt) : '';
   const avg = list.length ? Math.round(list.reduce((a, d) => a + (Number(d.progress) || 0), 0) / list.length) : 0;
   box.innerHTML = `<div class="dl-head"><div><h2>Дела</h2><small>${list.length} ${plural(list.length, 'проект', 'проекта', 'проектов')} · общий прогресс ${avg}%${upd ? ' · синхр. ' + esc(upd) : ''}</small></div><button type="button" class="btn sm" data-action="refresh">Синхр.</button></div>
-    ${list.length ? `<div class="dl-grid">${list.map(dl => {
+    <div class="dl-grid">${razCard}${list.map(dl => {
       const secs = Array.isArray(dl.sections) ? dl.sections : [];
       const tTot = secs.reduce((a, s) => a + ((s.tasks || []).length), 0);
       const tDone = secs.reduce((a, s) => a + ((s.tasks || []).filter(t => t.done).length), 0);
@@ -7378,7 +7386,7 @@ function renderDeals() {
           ${linked ? `<span class="dl-pill-tag">В плане: ${linked}</span>` : ''}
         </div>
       </button>`;
-    }).join('')}</div>` : '<p class="note">Дела ещё не загружены. Нажми «Синхр.» справа сверху.</p>'}`;
+    }).join('')}</div>${!list.length ? '<p class="note" style="margin-top:10px">Проекты ещё не загружены. Нажми «Синхр.» справа сверху.</p>' : ''}`;
 }
 function openDeal(id, keepScroll) {
   const dl = dealsList().find(x => x.id === id); if (!dl) return;
@@ -7513,6 +7521,7 @@ document.addEventListener('click', async ev => {
         busy(b, true);
         await tdEventToggle(id, d, b);
         busy(b, false);
+        renderDeals();
         openTaskDetail(id, d);
       }
       break;
@@ -7553,12 +7562,13 @@ document.addEventListener('click', async ev => {
       break;
     }
     case 'td-ev': { busy(b, true); await tdEventToggle(id, d, b); busy(b, false); break; }
-    case 'razbor-open': openRazborSheet(d); break;
+    case 'razbor-open': openRazborSheet(); break;
     case 'razbor-tog': {
       busy(b, true);
       await tdEventToggle(id, d, null);
       busy(b, false);
-      if (S.cur && S.cur.type === 'razbor') openRazborSheet(S.cur.d, true);
+      renderDeals();
+      if (S.cur && S.cur.type === 'razbor') openRazborSheet(true);
       break;
     }
     case 'ex-cat': S.exCat = b.dataset.cat; document.querySelectorAll('[data-action="ex-cat"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cat === S.exCat))); renderExGrid(); break;
