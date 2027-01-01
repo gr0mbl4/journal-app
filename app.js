@@ -7360,11 +7360,11 @@ function renderDeals() {
   const rTot = raz.length, rDone = raz.filter(x => x.done).length, rOpen = rTot - rDone;
   const rPct = rTot ? Math.round(rDone / rTot * 100) : 100;
   const razCard = `<button type="button" class="dl-card dl-card-razbor" style="--dc:#0EA5E9" data-action="razbor-open">
-    <div class="dl-top"><span class="dl-ic">${ico('book')}</span><span class="dl-t"><b>Разборы</b><small>Посты, рилсы и материалы из Telegram</small></span><span class="dl-pct">${rOpen ? `${rOpen} нов.` : '✓'}</span></div>
-    <div class="dl-bar"><i style="width:${rTot ? Math.max(2, rPct) : 100}%"></i></div>
-    <div class="dl-meta">
-      <span class="dl-pill-tag${rOpen ? ' rz-open' : ''}">${rOpen ? `Осталось: ${rOpen}` : 'Всё разобрано ✓'}</span>
-      <span class="dl-pill-tag">Разобрано ${rDone}/${rTot}</span>
+    <div class="dl-top"><span class="dl-ic">${ico('book')}</span><span class="dl-pct">${rOpen ? `${rOpen} нов.` : '✓'}</span></div>
+    <div class="dl-t"><b>Разборы</b><small>Посты и рилсы из TG</small></div>
+    <div class="dl-foot">
+      <div class="dl-submeta"><span>${rOpen ? `Осталось: ${rOpen}` : 'Всё разобрано'}</span><b>${rDone}/${rTot}</b></div>
+      <div class="dl-bar"><i style="width:${rTot ? Math.max(4, rPct) : 100}%"></i></div>
     </div>
   </button>`;
   const upd = (S.deals && S.deals.updatedAt) ? dm(S.deals.updatedAt) : '';
@@ -7375,15 +7375,13 @@ function renderDeals() {
       const tTot = secs.reduce((a, s) => a + ((s.tasks || []).length), 0);
       const tDone = secs.reduce((a, s) => a + ((s.tasks || []).filter(t => t.done).length), 0);
       const hasCrm = !!(dl.crm && dl.crm.enabled);
-      const linked = Array.isArray(dl.planTasks) ? dl.planTasks.length : 0;
+      const sub = hasCrm ? 'CRM синхронизирована' : (dl.statusLabel || (dl.subtitle || ''));
       return `<button type="button" class="dl-card" style="--dc:${esc(dl.color || '#2563EB')}" data-action="deal-open" data-id="${esc(dl.id)}">
-        <div class="dl-top"><span class="dl-ic">${ico(dl.icon || 'briefcase')}</span><span class="dl-t"><b>${esc(dl.title)}</b><small>${esc(dl.subtitle || '')}</small></span><span class="dl-pct">${Number(dl.progress) || 0}%</span></div>
-        <div class="dl-bar"><i style="width:${Math.max(2, Number(dl.progress) || 0)}%"></i></div>
-        <div class="dl-meta">
-          ${dl.statusLabel ? `<span class="dl-pill-tag">${esc(dl.statusLabel)}</span>` : ''}
-          <span class="dl-pill-tag">${secs.length} ${plural(secs.length, 'раздел', 'раздела', 'разделов')} · ${tDone}/${tTot}</span>
-          ${hasCrm ? '<span class="dl-pill-tag crm">CRM синхр.</span>' : ''}
-          ${linked ? `<span class="dl-pill-tag">В плане: ${linked}</span>` : ''}
+        <div class="dl-top"><span class="dl-ic">${ico(dl.icon || 'briefcase')}</span><span class="dl-pct">${Number(dl.progress) || 0}%</span></div>
+        <div class="dl-t"><b>${esc(dl.title)}</b><small>${esc(sub)}</small></div>
+        <div class="dl-foot">
+          <div class="dl-submeta"><span>${secs.length} ${plural(secs.length, 'разд.', 'разд.', 'разд.')} · ${tDone}/${tTot}</span>${hasCrm ? '<span class="dl-pill-tag crm">CRM</span>' : ''}</div>
+          <div class="dl-bar"><i style="width:${Math.max(4, Number(dl.progress) || 0)}%"></i></div>
         </div>
       </button>`;
     }).join('')}</div>${!list.length ? '<p class="note" style="margin-top:10px">Проекты ещё не загружены. Нажми «Синхр.» справа сверху.</p>' : ''}`;
