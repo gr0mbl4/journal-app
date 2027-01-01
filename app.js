@@ -7714,6 +7714,7 @@ document.addEventListener('click', async ev => {
     case 'close': case 'close-all': closeSheet(); break;
     case 'back': navBack(); break;
     case 'refresh': closeSheet(); loadAll(); checkVersion(true); break;
+    case 'app-force-update': closeSheet(); toast('Обновляю оболочку журнала…'); applyAppUpdate(String(Date.now())); break;
     case 'settings': openSettings(); break;
     case 'logout': try { Object.keys(localStorage).filter(k => k.startsWith('bj-')).forEach(k => localStorage.removeItem(k)); } catch (_) {} GH.cred = null; closeSheet(); location.reload(); break;
     case 'study': openStudy(d, b.dataset.key, Number(b.dataset.part)); break;
@@ -8664,7 +8665,8 @@ function openMenu() {
     ['auto-setup', 'sms', 'Автозапись', 'SMS банка', 'c-gray'],
     ['demo-toggle', 'film', demo() ? 'Демо: вкл' : 'Демо-режим', demo() ? 'нажми, чтобы выключить' : 'скрыть долги', demo() ? 'c-red' : 'c-gray'],
     ['tab', 'book', 'Учёба (архив)', 'уроки и заметки', 'c-gray', 'data-tab="lessons"'],
-    ['settings', 'gear', 'GitHub', S.lastLoad ? 'обновлено ' + hhmm(new Date(S.lastLoad)) : 'подключение', 'c-gray']
+    ['settings', 'gear', 'GitHub', S.lastLoad ? 'обновлено ' + hhmm(new Date(S.lastLoad)) : 'подключение', 'c-gray'],
+    ['app-force-update', 'bolt', 'Обновить версию', APP_VER ? 'v ' + APP_VER : 'сбросить кэш', 'c-blue']
   ]);
   openSheet(`<h2 class="sh-title">Меню</h2><div class="menu-grid">${items.map(([a, i, t, sub, c, extra]) => `<button type="button" class="mi ${c}" data-action="${a}" ${extra || ''}><span class="mi-ic">${ico(i)}</span><span class="mi-t">${esc(t)}</span>${sub ? `<span class="mi-s">${esc(sub)}</span>` : ''}</button>`).join('')}</div>`, false, 'drawer');
 }
@@ -9799,9 +9801,11 @@ if (/[?&]_r=/.test(location.search)) {
     history.replaceState(null, '', u.pathname + (u.search || '') + (u.hash || ''));
   } catch (_) {}
 }
-if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-// Новая версия журнала: сверяем app.js?v=… из свежего index.html с текущим и обновляем оболочку.
 const APP_VER = ((document.querySelector('script[src*="app.js"]') || {}).src || '').replace(/^.*[?&]v=([^&]+).*$/, '$1');
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(APP_VER || '1'), { updateViaCache: 'none' }).catch(() => {});
+}
+// Новая версия журнала: сверяем app.js?v=… из свежего index.html с текущим и обновляем оболочку.
 let verSeen = 0, verNew = '', verApplying = false;
 async function applyAppUpdate(ver) {
   if (verApplying) return;
@@ -9812,11 +9816,13 @@ async function applyAppUpdate(ver) {
         if (k.startsWith('bj-shell-')) await caches.delete(k);
       }
     }
-    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
-    if (reg) await Promise.race([reg.update(), new Promise(r => setTimeout(r, 2500))]);
+    if (navigator.serviceWorker) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister().catch(() => {})));
+    }
   } catch (_) {}
   const u = new URL(location.href);
-  u.searchParams.set('_r', ver || String(Date.now()));
+  u.searchParams.set('_r', (ver || '') + '_' + Date.now());
   location.replace(u.toString());
 }
 async function checkVersion(manual) {
