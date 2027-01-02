@@ -1844,7 +1844,11 @@ function eventsOn(d) {
       if (noCarry(e) || occurrences(e, t, t).length) continue;
       od = lastPast(e, t);
     } else od = e.date >= addDays(t, -CARRY_DAYS) ? e.date : null;
-    if (od && !(Array.isArray(e.done) && e.done.includes(od))) out.push({ ev: e, date: od, done: false, carried: true });
+    if (od) {
+      const isDone = Array.isArray(e.done) && e.done.includes(od);
+      const doneToday = isDone && e.doneOn && e.doneOn[od] === t;
+      if (!isDone || doneToday) out.push({ ev: e, date: od, done: isDone, carried: true });
+    }
   }
   return out.sort((a, b) => (a.ev.time || '') < (b.ev.time || '') ? -1 : (a.ev.time || '') > (b.ev.time || '') ? 1 : 0);
 }
@@ -3389,7 +3393,8 @@ function placeCardHtml(place, d, items, posIdx, isDeck, keyPrefix) {
   const done = items.filter(x => x.done).length, tot = items.length;
   const pct = tot ? Math.round(done / tot * 100) : 0;
   const complete = tot > 0 && done >= tot;
-  const rows = items.map(x => taskItemHtml(x, keyPrefix)).join('');
+  const ordered = items.slice().sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0));
+  const rows = ordered.map(x => taskItemHtml(x, keyPrefix)).join('');
   const emptyHint = isWork ? 'На работе дел пока нет. Можно добавить ниже или перетащить задачу из «Дома».' : 'Дома дел пока нет. Можно добавить ниже или перетащить задачу из «На работе».';
   return `<section class="dc-card dc-${place}${isDeck ? ' deck-card' : ''}${complete ? ' is-complete' : ''}" data-card-id="${place}" data-place-card="${place}"${isDeck ? ` data-pos="${posIdx}"` : ''}>
     <div class="dc-h"><span class="dc-ic">${ico(icon)}</span><span class="dc-ht"><b>${title}</b><small>${tot ? `${done} из ${tot} сделано` : 'пусто'}</small></span><span class="dc-cnt">${done}/${tot}</span></div>
@@ -4077,7 +4082,15 @@ async function tdEventToggle(id, d, btn) {
     btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
     const row = btn.closest('.td-i'); if (row) row.classList.toggle('done', !was);
   }
-  await writeEvents(list => { const x = list.find(y => y.id === id); if (!x) return; const set = new Set(x.done || []); if (set.has(d)) set.delete(d); else set.add(d); x.done = Array.from(set).sort(); if (!x.done.length) delete x.done; }, `Дела: «${e.title}» ${d} — ${was ? 'снята отметка' : 'сделано'}`);
+  await writeEvents(list => {
+    const x = list.find(y => y.id === id); if (!x) return;
+    const set = new Set(x.done || []);
+    const on = Object.assign({}, x.doneOn || {});
+    if (set.has(d)) { set.delete(d); delete on[d]; }
+    else { set.add(d); on[d] = today(); }
+    x.done = Array.from(set).sort(); if (!x.done.length) delete x.done;
+    if (Object.keys(on).length) x.doneOn = on; else delete x.doneOn;
+  }, `Дела: «${e.title}» ${d} — ${was ? 'снята отметка' : 'сделано'}`);
   const box = document.getElementById('sp-tasks-box');
   if (box && S.cur && S.cur.type === 'sport') { const i = findInst(S.cur.id); if (i) box.innerHTML = dayTasksInSheetHtml(i.eff); }
 }
@@ -8067,7 +8080,15 @@ document.addEventListener('click', async ev => {
       const e = c.ev, occ = d || c.occ;
       const wasDone = Array.isArray(e.done) && e.done.includes(occ);
       busy(b, true);
-      if (await writeEvents(list => { const x = list.find(y => y.id === e.id); if (!x) return; const set = new Set(x.done || []); if (set.has(occ)) set.delete(occ); else set.add(occ); x.done = Array.from(set).sort(); if (!x.done.length) delete x.done; }, `События: «${e.title}» ${occ} — ${wasDone ? 'снята отметка' : 'сделано'}`)) {
+      if (await writeEvents(list => {
+        const x = list.find(y => y.id === e.id); if (!x) return;
+        const set = new Set(x.done || []);
+        const on = Object.assign({}, x.doneOn || {});
+        if (set.has(occ)) { set.delete(occ); delete on[occ]; }
+        else { set.add(occ); on[occ] = today(); }
+        x.done = Array.from(set).sort(); if (!x.done.length) delete x.done;
+        if (Object.keys(on).length) x.doneOn = on; else delete x.doneOn;
+      }, `События: «${e.title}» ${occ} — ${wasDone ? 'снята отметка' : 'сделано'}`)) {
         closeSheet();
         const nx = e.repeat ? nextOccurrence(e, addDays(occ, 1)) : null;
         toast(wasDone ? 'Отметка снята' : nx ? `Отмечено. Следующий раз: ${short(nx)}` : 'Отмечено');
@@ -9100,6 +9121,28 @@ function clLinkHtml(x) {
   const st = x.fetching ? 'скачиваю видео…' : x.fetchErr ? 'не скачалось: ' + x.fetchErr : '';
   return `<a class="cl-link" href="${esc(x.link)}" target="_blank" rel="noopener"><b>${esc(x.source ? '@' + String(x.source).replace(/^@/, '') : host)}</b>${x.caption ? `<span>${esc(clSnip(x.caption, 140))}</span>` : `<span>${esc(clSnip(x.link, 60))}</span>`}${st ? `<i>${esc(st)}</i>` : ''}</a>`;
 }
+function clIsReel(x) {
+  return !!(x && x.kind === 'idea' && (x.frames || (x.link && isVideoLink(x.link))));
+}
+function clReelHtml(x) {
+  const imgs = (x.media || []).filter(p => /\.(jpe?g|png|webp|gif|heic)$/i.test(p));
+  const strip = S.cur && S.cur.strip === x.id;
+  let host = 'видео';
+  if (x.link) { try { host = new URL(x.link).hostname.replace(/^www\./, ''); } catch (_) {} }
+  const author = x.source ? '@' + String(x.source).replace(/^@/, '') : host;
+  const sub = x.fetching ? 'скачиваю…'
+    : x.fetchErr ? 'ошибка: ' + clSnip(x.fetchErr, 36)
+    : x.frames ? `${x.frames} ${plural(x.frames, 'кадр', 'кадра', 'кадров')}`
+    : '';
+  const thumb = imgs.length
+    ? `<button type="button" class="cl-reel-th" data-action="cl-strip" data-id="${esc(x.id)}" aria-label="Кадры видео">${clImgTag(imgs[Math.min(imgs.length - 1, 1)])}<i>▶</i></button>`
+    : `<span class="cl-reel-ic" aria-hidden="true">▶</span>`;
+  const title = x.caption ? clSnip(x.caption, 68) : (x.link ? clSnip(x.link.replace(/^https?:\/\/(www\.)?/, ''), 40) : 'Видео');
+  const info = x.link
+    ? `<a class="cl-reel-in" href="${esc(x.link)}" target="_blank" rel="noopener"><b>${esc(author)}${sub ? ` <em>· ${esc(sub)}</em>` : ''}</b><span>${esc(title)}</span></a>`
+    : `<button type="button" class="cl-reel-in" data-action="cl-strip" data-id="${esc(x.id)}"><b>${esc(author)}${sub ? ` <em>· ${esc(sub)}</em>` : ''}</b><span>${esc(title)}</span></button>`;
+  return `<div class="cl-reel">${thumb}${info}</div>${strip && imgs.length ? `<div class="cl-strip">${imgs.map(p => clImgTag(p)).join('')}</div>` : ''}`;
+}
 function clMeHtml(x, byId) {
   const c = S.cur || {}, sel = c.sel === x.id;
   if (c.editId === x.id && x.kind === 'rq') return `<div class="cl-row me" id="cl-m-${esc(x.id)}"><div class="cl-edit"><textarea id="rq-edit" rows="3">${esc(x.text)}</textarea><div class="cl-acts"><button type="button" class="btn sm" data-action="rq-edit-cancel">Отмена</button><button type="button" class="btn sm study" data-action="rq-edit-save" data-id="${esc(x.id)}">Сохранить</button></div></div></div>`;
@@ -9110,7 +9153,8 @@ function clMeHtml(x, byId) {
   const tag = x.area && AREA_SHORT[x.area] ? `<span class="cl-tag">#${esc(AREA_SHORT[x.area])}</span>` : '';
   const empty = !x.text && !(x.media || []).length && !x.link && !(x.audio || []).length && !x.voice;
   const via = x.via === 'alice' ? '<span class="cl-via">через Алису</span>' : '';
-  const body = q + via + (x.voice ? clVoiceHtml(x) : '') + clMediaHtml(x) + (x.link ? clLinkHtml(x) : '') + (x.text || empty ? `<div class="cl-t">${x.text ? clFmt(x.text) : '…'}</div>` : '');
+  const reel = clIsReel(x);
+  const body = q + via + (x.voice ? clVoiceHtml(x) : '') + (reel ? clReelHtml(x) : clMediaHtml(x) + (x.link ? clLinkHtml(x) : '')) + (x.text || empty ? `<div class="cl-t">${x.text ? clFmt(x.text) : '…'}</div>` : '');
   const canDel = !x.answer && x.status === 'new';
   const acts = sel ? `<div class="cl-acts"><button type="button" class="btn sm" data-action="cl-reply" data-id="${esc(x.id)}" data-me="1">Дополнить</button>${x.text || x.transcript ? `<button type="button" class="btn sm" data-action="cl-copy" data-id="${esc(x.id)}">Копировать</button>` : ''}${x.kind === 'rq' && canDel ? `<button type="button" class="btn sm" data-action="rq-edit" data-id="${esc(x.id)}">Изменить</button><button type="button" class="btn sm" data-action="rq-del" data-id="${esc(x.id)}">Удалить</button>` : ''}${x.kind === 'idea' && canDel ? `<button type="button" class="btn sm" data-action="idea-del" data-id="${esc(x.id)}">Удалить</button>` : ''}</div>` : '';
   return `<div class="cl-row me${sel ? ' sel' : ''}" id="cl-m-${esc(x.id)}"><div class="cl-b me" role="button" tabindex="0" data-action="cl-tap" data-id="${esc(x.id)}">${body}<span class="cl-meta">${tag}${x.edited ? 'изм. ' : ''}${hhmm(new Date(x.ts))}${tick}</span></div>${acts}</div>`;

@@ -1245,6 +1245,15 @@ img.bad{opacity:.3}
 .cl-link{display:grid;gap:1px;padding:5px 9px;margin:2px 0 6px;border-radius:8px;background:rgba(255,255,255,.16);border-left:3px solid rgba(255,255,255,.85);color:inherit;text-decoration:none!important;font-size:13px;line-height:1.3}
 .cl-link span{opacity:.92;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .cl-link i{font-style:normal;font-weight:600;opacity:.95}
+.cl-reel{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:4px 7px 4px 4px;border-radius:11px;background:color-mix(in srgb,currentColor 11%,transparent);max-width:268px}
+.cl-reel-th{position:relative;flex:0 0 auto;width:42px;height:50px;border:0;padding:0;border-radius:7px;overflow:hidden;background:rgba(0,0,0,.22);cursor:pointer}
+.cl-reel-th img{display:block;width:100%;height:100%;object-fit:cover}
+.cl-reel-th i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:13px;color:#fff!important;background:rgba(0,0,0,.28);text-shadow:0 1px 3px rgba(0,0,0,.5)}
+.cl-reel-ic{flex:0 0 auto;width:34px;height:34px;border-radius:8px;display:grid;place-items:center;font-size:12px;background:color-mix(in srgb,currentColor 14%,transparent);color:inherit}
+.cl-reel-in{flex:1 1 auto;min-width:0;display:grid;gap:1px;border:0;padding:0;background:none;text-align:left;color:inherit;text-decoration:none!important;cursor:pointer;font-size:12.5px;line-height:1.25}
+.cl-reel-in b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-reel-in em{font-style:normal;font-weight:500;opacity:.78}
+.cl-reel-in span{opacity:.86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cl-up{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:13px;opacity:.92}
 .cl-up svg{width:16px;height:16px;flex:0 0 auto}
 .cl-b.out .upp-bar{margin-top:7px;background:rgba(255,255,255,.3)}
@@ -1306,8 +1315,9 @@ img.bad{opacity:.3}
 .td-i.k-boss .td-t{color:var(--warn)}
 .td-s{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .td-i.open .td-s{white-space:normal}
-.td-i.done .td-t,.td-i.skipped .td-t{text-decoration:line-through;opacity:.6}
-.td-i.done{opacity:.85}
+.td-i.done .td-t,.td-i.skipped .td-t{text-decoration:line-through;opacity:.55}
+.td-i.done .td-s{opacity:.6}
+.td-i.done{opacity:.78}
 .td-more{grid-column:1/-1;margin-top:8px;font-size:14px;color:var(--ink)}
 .td-more p{margin:0 0 6px}
 .td-more ul{margin:0 0 8px;padding-left:18px;color:var(--muted)}
@@ -2731,6 +2741,6 @@ input,select,textarea,
 <div id="up-prog" class="up-prog" role="status" aria-live="polite" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="app.js?v=20270101d"></script>
+<script src="app.js?v=20270102b"></script>
 </body>
 </html>
